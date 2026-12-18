@@ -1,0 +1,203 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: "Fraunces", "Noto Sans Devanagari", Georgia, serif;
+    --font-ui: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, sans-serif;
+    --font-body: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, monospace;
+    --bg-oat: #F3EDE2;
+    --bg-parchment: #EAE3D7;
+    --bg-warm-white: #FFFCF6;
+    --brand-deep-forest: #244536;
+    --brand-forest: #315B4B;
+    --brand-forest-hover: #26483B;
+    --accent-sage: #A7B5A0;
+    --accent-terracotta: #B96F58;
+    --accent-brass: #D0B17B;
+    --text-charcoal: #30342F;
+    --text-muted: #5A6056;
+    --border-soft: #DDD5C7;
+    --shadow-apothecary: 0 1px 2px rgba(36, 69, 54, 0.05), 0 8px 24px -12px rgba(36, 69, 54, 0.12);
+    --shadow-apothecary-hover: 0 4px 10px rgba(36, 69, 54, 0.08), 0 16px 32px -12px rgba(36, 69, 54, 0.18);
+  }
+
+  body {
+    font-family: var(--font-body);
+    color: var(--text-charcoal);
+    background-color: var(--bg-oat);
+    background-image:
+      radial-gradient(at 10% 0%, rgba(167, 181, 160, 0.14) 0px, transparent 52%),
+      radial-gradient(at 92% 10%, rgba(208, 177, 123, 0.12) 0px, transparent 48%);
+    font-size: 15px;
+    line-height: 1.6;
+  }
+
+  h1, .font-display {
+    font-family: var(--font-display);
+    color: var(--text-charcoal);
+    text-wrap: balance;
+  }
+
+  h2, h3, h4 {
+    font-family: var(--font-ui);
+    color: var(--text-charcoal);
+    text-wrap: balance;
+  }
+
+  .font-mono, .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Tactile Warm-Apothecary Card & Surface Utilities */
+.fm-card {
+  background-color: #FFFCF6;
+  border: 1px solid #DDD5C7;
+  box-shadow: var(--shadow-apothecary);
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 200ms ease, border-color 200ms ease;
+}
+
+.fm-card-interactive:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-apothecary-hover);
+}
+
+.fm-glass-header {
+  background: linear-gradient(135deg, #213F31 0%, #244536 45%, #315B4B 100%);
+  box-shadow: 0 2px 14px -4px rgba(24, 48, 37, 0.35);
+}
+
+.fm-botanical-surface {
+  background-image:
+    radial-gradient(circle at 88% 18%, rgba(208, 177, 123, 0.18) 0%, transparent 45%),
+    radial-gradient(circle at 12% 85%, rgba(167, 181, 160, 0.2) 0%, transparent 50%);
+}
+
+/* Subtle custom scrollbars matching Warm Oat & Sage */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #EAE3D7;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #C4BBA9;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #9EA897;
+}
+
+@keyframes fmFloatSlow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes fmFloatDrift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(4px, -6px, 0) rotate(1.5deg);
+  }
+}
+
+@keyframes fmWingFlutter {
+  0%, 100% {
+    transform: rotate(0deg) scaleY(1);
+  }
+  50% {
+    transform: rotate(3deg) scaleY(0.95);
+  }
+}
+
+@keyframes fmFadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fmSoftGlow {
+  0%, 100% {
+    opacity: 0.78;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.07);
+  }
+}
+
+@keyframes fmPulseRing {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.18);
+    opacity: 0;
+  }
+}
+
+.fm-float-slow {
+  animation: fmFloatSlow 5.5s ease-in-out infinite;
+}
+
+.fm-float-drift {
+  animation: fmFloatDrift 8s ease-in-out infinite;
+}
+
+.fm-wing-flutter {
+  transform-box: fill-box;
+  animation: fmWingFlutter 2.2s ease-in-out infinite;
+}
+
+.fm-enter {
+  animation: fmFadeSlideUp 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.fm-soft-glow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fmSoftGlow 4s ease-in-out infinite;
+}
+
+.fm-pulse-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fmPulseRing 1.9s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.motion-reduce .fm-float-slow,
+.motion-reduce .fm-float-drift,
+.motion-reduce .fm-wing-flutter,
+.motion-reduce .fm-enter,
+.motion-reduce .fm-soft-glow,
+.motion-reduce .fm-pulse-ring,
+.motion-reduce * {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

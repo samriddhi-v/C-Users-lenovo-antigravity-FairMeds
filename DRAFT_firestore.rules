@@ -1,0 +1,511 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Primitives & Hardened Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'samriddhiv4@gmail.com'
+      );
+    }
+
+    function isPharmacyOwner(pharmacyId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/pharmacies/$(pharmacyId)) &&
+        get(/databases/$(database)/documents/pharmacies/$(pharmacyId)).data.ownerId == request.auth.uid;
+    }
+
+    function isPharmacyOwnerAfter(pharmacyId) {
+      return isSignedIn() &&
+        existsAfter(/databases/$(database)/documents/pharmacies/$(pharmacyId)) &&
+        getAfter(/databases/$(database)/documents/pharmacies/$(pharmacyId)).data.ownerId == request.auth.uid;
+    }
+
+    function validStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function validNum(val, minVal, maxVal) {
+      return (val is int || val is float) && val >= minVal && val <= maxVal;
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidPharmacy(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'drugLicenceNo', 'gstin', 'address', 'city', 'phone', 'language', 'notificationsEnabled', 'expiryAlertDays', 'lowStockDefault', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'drugLicenceNo', 'gstin', 'address', 'city', 'phone', 'language', 'notificationsEnabled', 'expiryAlertDays', 'lowStockDefault', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && validStr(data.name, 2, 120)
+        && validStr(data.drugLicenceNo, 3, 60)
+        && validStr(data.gstin, 5, 20)
+        && validStr(data.address, 3, 240)
+        && validStr(data.city, 2, 80)
+        && validStr(data.phone, 6, 24)
+        && data.language in ['en', 'hi']
+        && data.notificationsEnabled is bool
+        && validNum(data.expiryAlertDays, 7, 365)
+        && validNum(data.lowStockDefault, 1, 10000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStaff(data, pharmacyId) {
+      return data.keys().hasAll(['pharmacyId', 'ownerId', 'name', 'email', 'role', 'permissions', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['pharmacyId', 'ownerId', 'name', 'email', 'role', 'permissions', 'active', 'createdAt', 'updatedAt'])
+        && isValidId(data.pharmacyId) && data.pharmacyId == pharmacyId
+        && isValidId(data.ownerId)
+        && validStr(data.name, 2, 100)
+        && validStr(data.email, 4, 160)
+        && data.role in ['owner', 'pharmacist', 'assistant']
+        && data.permissions is list && data.permissions.size() <= 10
+        && (data.permissions.size() == 0 || data.permissions[0] is string)
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMedicine(data, pharmacyId) {
+      return data.keys().hasAll(['pharmacyId', 'ownerId', 'brandName', 'composition', 'strength', 'dosageForm', 'manufacturer', 'mrp', 'reorderThreshold', 'totalQty', 'patientVisible', 'fastSlowClass', 'lastVerifiedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['pharmacyId', 'ownerId', 'brandName', 'composition', 'strength', 'dosageForm', 'manufacturer', 'mrp', 'reorderThreshold', 'totalQty', 'patientVisible', 'fastSlowClass', 'lastVerifiedAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.pharmacyId) && data.pharmacyId == pharmacyId
+        && isValidId(data.ownerId)
+        && validStr(data.brandName, 1, 140)
+        && validStr(data.composition, 1, 200)
+        && validStr(data.strength, 1, 60)
+        && validStr(data.dosageForm, 1, 60)
+        && validStr(data.manufacturer, 1, 120)
+        && validNum(data.mrp, 0, 1000000)
+        && validNum(data.reorderThreshold, 0, 100000)
+        && validNum(data.totalQty, 0, 10000000)
+        && data.patientVisible is bool
+        && data.fastSlowClass in ['fast', 'moderate', 'slow']
+        && validStr(data.lastVerifiedAt, 4, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBatch(data, pharmacyId) {
+      return data.keys().hasAll(['pharmacyId', 'ownerId', 'medicineId', 'brandName', 'batchNumber', 'expiryDate', 'quantity', 'purchasePrice', 'mrp', 'supplierName', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['pharmacyId', 'ownerId', 'medicineId', 'brandName', 'batchNumber', 'expiryDate', 'quantity', 'purchasePrice', 'mrp', 'supplierName', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.pharmacyId) && data.pharmacyId == pharmacyId
+        && isValidId(data.ownerId)
+        && isValidId(data.medicineId)
+        && validStr(data.brandName, 1, 140)
+        && validStr(data.batchNumber, 1, 60)
+        && validStr(data.expiryDate, 7, 20)
+        && validNum(data.quantity, 0, 10000000)
+        && validNum(data.purchasePrice, 0, 1000000)
+        && validNum(data.mrp, 0, 1000000)
+        && validStr(data.supplierName, 1, 120)
+        && data.status in ['active', 'near_expiry', 'returned', 'rescued', 'expired']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStockLog(data, pharmacyId) {
+      return data.keys().hasAll(['pharmacyId', 'ownerId', 'medicineId', 'brandName', 'batchNumber', 'actionType', 'deltaQty', 'reason', 'performedBy', 'createdAt'])
+        && data.keys().hasOnly(['pharmacyId', 'ownerId', 'medicineId', 'brandName', 'batchNumber', 'actionType', 'deltaQty', 'reason', 'performedBy', 'createdAt'])
+        && isValidId(data.pharmacyId) && data.pharmacyId == pharmacyId
+        && isValidId(data.ownerId)
+        && isValidId(data.medicineId)
+        && validStr(data.brandName, 1, 140)
+        && validStr(data.batchNumber, 1, 60)
+        && data.actionType in ['add', 'sale', 'return', 'damage', 'correction', 'invoice', 'rescue']
+        && validNum(data.deltaQty, -1000000, 1000000)
+        && validStr(data.reason, 1, 200)
+        && validStr(data.performedBy, 1, 100)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidInvoice(data, pharmacyId) {
+      return data.keys().hasAll(['pharmacyId', 'ownerId', 'invoiceNumber', 'supplierName', 'invoiceDate', 'totalAmount', 'status', 'sourceType', 'itemCount', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['pharmacyId', 'ownerId', 'invoiceNumber', 'supplierName', 'invoiceDate', 'totalAmount', 'status', 'sourceType', 'itemCount', 'notes', 'createdAt', 'updatedAt'])
+        && isValidId(data.pharmacyId) && data.pharmacyId == pharmacyId
+        && isValidId(data.ownerId)
+        && validStr(data.invoiceNumber, 1, 80)
+        && validStr(data.supplierName, 1, 120)
+        && validStr(data.invoiceDate, 4, 30)
+        && validNum(data.totalAmount, 0, 100000000)
+        && data.status in ['pending_verification', 'verified', 'approved']
+        && data.sourceType in ['image', 'pdf', 'spreadsheet', 'voice', 'manual']
+        && validNum(data.itemCount, 0, 10000)
+        && validStr(data.notes, 0, 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRescueCase(data, pharmacyId) {
+      return data.keys().hasAll(['pharmacyId', 'ownerId', 'batchId', 'medicineId', 'brandName', 'batchNumber', 'expiryDate', 'quantity', 'valueAtRisk', 'recoveredAmount', 'actionType', 'status', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['pharmacyId', 'ownerId', 'batchId', 'medicineId', 'brandName', 'batchNumber', 'expiryDate', 'quantity', 'valueAtRisk', 'recoveredAmount', 'actionType', 'status', 'notes', 'createdAt', 'updatedAt'])
+        && isValidId(data.pharmacyId) && data.pharmacyId == pharmacyId
+        && isValidId(data.ownerId)
+        && isValidId(data.batchId)
+        && isValidId(data.medicineId)
+        && validStr(data.brandName, 1, 140)
+        && validStr(data.batchNumber, 1, 60)
+        && validStr(data.expiryDate, 7, 20)
+        && validNum(data.quantity, 0, 10000000)
+        && validNum(data.valueAtRisk, 0, 100000000)
+        && validNum(data.recoveredAmount, 0, 100000000)
+        && data.actionType in ['supplier_return', 'inter_pharmacy_transfer', 'discount_clearance', 'write_off']
+        && data.status in ['open', 'in_progress', 'resolved']
+        && validStr(data.notes, 0, 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupplierOrder(data, pharmacyId) {
+      return data.keys().hasAll(['pharmacyId', 'ownerId', 'supplierId', 'supplierName', 'itemsSummary', 'totalAmount', 'status', 'disputeReason', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['pharmacyId', 'ownerId', 'supplierId', 'supplierName', 'itemsSummary', 'totalAmount', 'status', 'disputeReason', 'createdAt', 'updatedAt'])
+        && isValidId(data.pharmacyId) && data.pharmacyId == pharmacyId
+        && isValidId(data.ownerId)
+        && isValidId(data.supplierId)
+        && validStr(data.supplierName, 1, 120)
+        && validStr(data.itemsSummary, 2, 240)
+        && validNum(data.totalAmount, 0, 100000000)
+        && data.status in ['ordered', 'delivered', 'disputed']
+        && validStr(data.disputeReason, 0, 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPoolRequest(data, pharmacyId) {
+      return data.keys().hasAll(['pharmacyId', 'ownerId', 'poolId', 'medicineName', 'composition', 'quantity', 'maxUnitPrice', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['pharmacyId', 'ownerId', 'poolId', 'medicineName', 'composition', 'quantity', 'maxUnitPrice', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.pharmacyId) && data.pharmacyId == pharmacyId
+        && isValidId(data.ownerId)
+        && isValidId(data.poolId)
+        && validStr(data.medicineName, 1, 140)
+        && validStr(data.composition, 1, 180)
+        && validNum(data.quantity, 1, 1000000)
+        && validNum(data.maxUnitPrice, 0, 1000000)
+        && data.status in ['queued_private', 'aggregated_rfq', 'approved', 'declined', 'delivered']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicAvailability(data) {
+      return data.keys().hasAll(['pharmacyId', 'ownerId', 'storeName', 'locality', 'city', 'timings', 'brandName', 'composition', 'strength', 'dosageForm', 'mrp', 'inStock', 'alternatives', 'lastVerifiedAt', 'isPublic', 'updatedAt'])
+        && data.keys().hasOnly(['pharmacyId', 'ownerId', 'storeName', 'locality', 'city', 'timings', 'brandName', 'composition', 'strength', 'dosageForm', 'mrp', 'inStock', 'alternatives', 'lastVerifiedAt', 'isPublic', 'updatedAt'])
+        && isValidId(data.pharmacyId)
+        && isValidId(data.ownerId)
+        && validStr(data.storeName, 2, 120)
+        && validStr(data.locality, 2, 100)
+        && validStr(data.city, 2, 80)
+        && validStr(data.timings, 2, 60)
+        && validStr(data.brandName, 1, 140)
+        && validStr(data.composition, 1, 200)
+        && validStr(data.strength, 1, 60)
+        && validStr(data.dosageForm, 1, 60)
+        && validNum(data.mrp, 0, 1000000)
+        && data.inStock is bool
+        && data.alternatives is list && data.alternatives.size() <= 5
+        && (data.alternatives.size() == 0 || data.alternatives[0] is string)
+        && validStr(data.lastVerifiedAt, 4, 40)
+        && data.isPublic is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupplier(data) {
+      return data.keys().hasAll(['name', 'city', 'distanceKm', 'drugLicenceStatus', 'gstStatus', 'confirmedOrdersCount', 'onTimeRate', 'accuracyRate', 'isNewSmallSupplier', 'specialties', 'catalogSummary', 'businessContact', 'locality', 'isPublic', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'city', 'distanceKm', 'drugLicenceStatus', 'gstStatus', 'confirmedOrdersCount', 'onTimeRate', 'accuracyRate', 'isNewSmallSupplier', 'specialties', 'catalogSummary', 'businessContact', 'locality', 'isPublic', 'ownerId', 'createdAt', 'updatedAt'])
+        && validStr(data.name, 2, 120)
+        && validStr(data.city, 2, 80)
+        && validNum(data.distanceKm, 0, 5000)
+        && data.drugLicenceStatus in ['verified', 'pending']
+        && data.gstStatus in ['verified', 'pending']
+        && validNum(data.confirmedOrdersCount, 0, 1000000)
+        && validNum(data.onTimeRate, 0, 100)
+        && validNum(data.accuracyRate, 0, 100)
+        && data.isNewSmallSupplier is bool
+        && data.specialties is list && data.specialties.size() <= 8
+        && (data.specialties.size() == 0 || data.specialties[0] is string)
+        && data.catalogSummary is list && data.catalogSummary.size() <= 10
+        && (data.catalogSummary.size() == 0 || data.catalogSummary[0] is string)
+        && validStr(data.businessContact, 3, 80)
+        && validStr(data.locality, 2, 120)
+        && data.isPublic is bool
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProcurementPool(data) {
+      return data.keys().hasAll(['medicineName', 'composition', 'strength', 'participatingCount', 'thresholdCount', 'totalAggregatedQty', 'status', 'baselineUnitPrice', 'bestQuotePrice', 'bestSupplierName', 'quotesSummary', 'isPublic', 'ownerId', 'updatedAt'])
+        && data.keys().hasOnly(['medicineName', 'composition', 'strength', 'participatingCount', 'thresholdCount', 'totalAggregatedQty', 'status', 'baselineUnitPrice', 'bestQuotePrice', 'bestSupplierName', 'quotesSummary', 'isPublic', 'ownerId', 'updatedAt'])
+        && validStr(data.medicineName, 1, 140)
+        && validStr(data.composition, 1, 180)
+        && validStr(data.strength, 1, 60)
+        && validNum(data.participatingCount, 1, 10000)
+        && validNum(data.thresholdCount, 1, 100)
+        && validNum(data.totalAggregatedQty, 0, 10000000)
+        && data.status in ['collecting', 'rfq_open', 'quotes_ready', 'approved', 'dispatched']
+        && validNum(data.baselineUnitPrice, 0, 1000000)
+        && validNum(data.bestQuotePrice, 0, 1000000)
+        && validStr(data.bestSupplierName, 1, 120)
+        && data.quotesSummary is list && data.quotesSummary.size() <= 5
+        && (data.quotesSummary.size() == 0 || data.quotesSummary[0] is string)
+        && data.isPublic is bool
+        && isValidId(data.ownerId)
+        && data.updatedAt is timestamp;
+    }
+
+    // 4. Connection Health & Admin Collections
+    match /test/connection {
+      allow get: if true;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isVerifiedUser() && isValidId(adminId) && request.auth.uid == adminId;
+    }
+
+    // 5. Pharmacy Workspace & Master-Gated Subcollections
+    match /pharmacies/{pharmacyId} {
+      allow get: if isSignedIn() && isValidId(pharmacyId) && (pharmacyId == request.auth.uid || (resource != null && existing().ownerId == request.auth.uid) || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() && isValidId(pharmacyId)
+        && pharmacyId == request.auth.uid
+        && isValidPharmacy(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(pharmacyId)
+        && isValidPharmacy(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'drugLicenceNo', 'gstin', 'address', 'city', 'phone', 'language', 'notificationsEnabled', 'expiryAlertDays', 'lowStockDefault', 'updatedAt']);
+
+      match /staff/{staffId} {
+        allow get: if isSignedIn() && isValidId(pharmacyId) && isValidId(staffId) && (isPharmacyOwner(pharmacyId) || isAdmin());
+        allow list: if isSignedIn() && isValidId(pharmacyId) && existing().ownerId == request.auth.uid && (isPharmacyOwner(pharmacyId) || isAdmin());
+        allow create: if isVerifiedUser() && isValidId(pharmacyId) && isValidId(staffId)
+          && isValidStaff(incoming(), pharmacyId)
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isPharmacyOwnerAfter(pharmacyId) || isAdmin());
+        allow update: if isVerifiedUser() && isValidId(pharmacyId) && isValidId(staffId)
+          && isValidStaff(incoming(), pharmacyId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().pharmacyId == existing().pharmacyId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isPharmacyOwner(pharmacyId) || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'permissions', 'active', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isValidId(pharmacyId) && isValidId(staffId) && (isPharmacyOwner(pharmacyId) || isAdmin());
+      }
+
+      match /medicines/{medicineId} {
+        allow get: if isSignedIn() && isValidId(pharmacyId) && isValidId(medicineId) && (isPharmacyOwner(pharmacyId) || isAdmin());
+        allow list: if isSignedIn() && isValidId(pharmacyId) && existing().ownerId == request.auth.uid && (isPharmacyOwner(pharmacyId) || isAdmin());
+        allow create: if isVerifiedUser() && isValidId(pharmacyId) && isValidId(medicineId)
+          && isValidMedicine(incoming(), pharmacyId)
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isPharmacyOwnerAfter(pharmacyId) || isAdmin());
+        allow update: if isVerifiedUser() && isValidId(pharmacyId) && isValidId(medicineId)
+          && isValidMedicine(incoming(), pharmacyId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().pharmacyId == existing().pharmacyId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isPharmacyOwner(pharmacyId) || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['brandName', 'composition', 'strength', 'dosageForm', 'manufacturer', 'mrp', 'reorderThreshold', 'totalQty', 'patientVisible', 'fastSlowClass', 'lastVerifiedAt', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isValidId(pharmacyId) && isValidId(medicineId) && (isPharmacyOwner(pharmacyId) || isAdmin());
+      }
+
+      match /batches/{batchId} {
+        allow get: if isSignedIn() && isValidId(pharmacyId) && isValidId(batchId) && (isPharmacyOwner(pharmacyId) || isAdmin());
+        allow list: if isSignedIn() && isValidId(pharmacyId) && existing().ownerId == request.auth.uid && (isPharmacyOwner(pharmacyId) || isAdmin());
+        allow create: if isVerifiedUser() && isValidId(pharmacyId) && isValidId(batchId)
+          && isValidBatch(incoming(), pharmacyId)
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isPharmacyOwnerAfter(pharmacyId) || isAdmin());
+        allow update: if isVerifiedUser() && isValidId(pharmacyId) && isValidId(batchId)
+          && isValidBatch(incoming(), pharmacyId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().pharmacyId == existing().pharmacyId
+          && incoming().medicineId == existing().medicineId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isPharmacyOwner(pharmacyId) || isAdmin())
+          && (existing().status != 'expired' || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'status', 'expiryDate', 'purchasePrice', 'mrp', 'supplierName', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isValidId(pharmacyId) && isValidId(batchId) && (isPharmacyOwner(pharmacyId) || isAdmin());
+      }
+
+      match /stockLogs/{logId} {
+        allow get: if isSignedIn() && isValidId(pharmacyId) && isValidId(logId) && (isPharmacyOwner(pharmacyId) || isAdmin());
+        allow list: if isSignedIn() && isValidId(pharmacyId) && existing().ownerId == request.auth.uid && (isPharmacyOwner(pharmacyId) || isAdmin());
+        allow create: if isVerifiedUser() && isValidId(pharmacyId) && isValidId(logId)
+          && isValidStockLog(incoming(), pharmacyId)
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && (isPharmacyOwnerAfter(pharmacyId) || isAdmin());
+      }
+
+      match /invoices/{invoiceId} {
+        allow get: if isSignedIn() && isValidId(pharmacyId) && isValidId(invoiceId) && (isPharmacyOwner(pharmacyId) || isAdmin());
+        allow list: if isSignedIn() && isValidId(pharmacyId) && existing().ownerId == request.auth.uid && (isPharmacyOwner(pharmacyId) || isAdmin());
+        allow create: if isVerifiedUser() && isValidId(pharmacyId) && isValidId(invoiceId)
+          && isValidInvoice(incoming(), pharmacyId)
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isPharmacyOwnerAfter(pharmacyId) || isAdmin());
+        allow update: if isVerifiedUser() && isValidId(pharmacyId) && isValidId(invoiceId)
+          && isValidInvoice(incoming(), pharmacyId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().pharmacyId == existing().pharmacyId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (existing().status != 'approved' || isAdmin())
+          && (isPharmacyOwner(pharmacyId) || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'itemCount', 'totalAmount', 'supplierName', 'updatedAt']);
+      }
+
+      match /rescueCases/{caseId} {
+        allow get: if isSignedIn() && isValidId(pharmacyId) && isValidId(caseId) && (isPharmacyOwner(pharmacyId) || isAdmin());
+        allow list: if isSignedIn() && isValidId(pharmacyId) && existing().ownerId == request.auth.uid && (isPharmacyOwner(pharmacyId) || isAdmin());
+        allow create: if isVerifiedUser() && isValidId(pharmacyId) && isValidId(caseId)
+          && isValidRescueCase(incoming(), pharmacyId)
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isPharmacyOwnerAfter(pharmacyId) || isAdmin());
+        allow update: if isVerifiedUser() && isValidId(pharmacyId) && isValidId(caseId)
+          && isValidRescueCase(incoming(), pharmacyId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().pharmacyId == existing().pharmacyId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (existing().status != 'resolved' || isAdmin())
+          && (isPharmacyOwner(pharmacyId) || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'actionType', 'recoveredAmount', 'notes', 'updatedAt']);
+      }
+
+      match /supplierOrders/{orderId} {
+        allow get: if isSignedIn() && isValidId(pharmacyId) && isValidId(orderId) && (isPharmacyOwner(pharmacyId) || isAdmin());
+        allow list: if isSignedIn() && isValidId(pharmacyId) && existing().ownerId == request.auth.uid && (isPharmacyOwner(pharmacyId) || isAdmin());
+        allow create: if isVerifiedUser() && isValidId(pharmacyId) && isValidId(orderId)
+          && isValidSupplierOrder(incoming(), pharmacyId)
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isPharmacyOwnerAfter(pharmacyId) || isAdmin());
+        allow update: if isVerifiedUser() && isValidId(pharmacyId) && isValidId(orderId)
+          && isValidSupplierOrder(incoming(), pharmacyId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().pharmacyId == existing().pharmacyId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isPharmacyOwner(pharmacyId) || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'disputeReason', 'updatedAt']);
+      }
+
+      match /poolRequests/{requestId} {
+        allow get: if isSignedIn() && isValidId(pharmacyId) && isValidId(requestId) && (isPharmacyOwner(pharmacyId) || isAdmin());
+        allow list: if isSignedIn() && isValidId(pharmacyId) && existing().ownerId == request.auth.uid && (isPharmacyOwner(pharmacyId) || isAdmin());
+        allow create: if isVerifiedUser() && isValidId(pharmacyId) && isValidId(requestId)
+          && isValidPoolRequest(incoming(), pharmacyId)
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isPharmacyOwnerAfter(pharmacyId) || isAdmin());
+        allow update: if isVerifiedUser() && isValidId(pharmacyId) && isValidId(requestId)
+          && isValidPoolRequest(incoming(), pharmacyId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().pharmacyId == existing().pharmacyId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (existing().status != 'delivered' || isAdmin())
+          && (isPharmacyOwner(pharmacyId) || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'quantity', 'maxUnitPrice', 'updatedAt']);
+      }
+    }
+
+    // 6. Patient Medicine Find Public Discovery Collection (No PII)
+    match /publicAvailability/{availId} {
+      allow get: if isValidId(availId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isVerifiedUser() && isValidId(availId)
+        && isValidPublicAvailability(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().updatedAt == request.time
+        && isPharmacyOwnerAfter(incoming().pharmacyId);
+      allow update: if isVerifiedUser() && isValidId(availId)
+        && isValidPublicAvailability(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().pharmacyId == existing().pharmacyId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['inStock', 'mrp', 'alternatives', 'lastVerifiedAt', 'isPublic', 'timings', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(availId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // 7. FairReach Supplier Network Directory
+    match /suppliers/{supplierId} {
+      allow get: if isValidId(supplierId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isVerifiedUser() && isValidId(supplierId)
+        && isValidSupplier(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(supplierId)
+        && isValidSupplier(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['confirmedOrdersCount', 'onTimeRate', 'accuracyRate', 'drugLicenceStatus', 'gstStatus', 'catalogSummary', 'updatedAt']);
+    }
+
+    // 8. Procurement Pool Aggregated View
+    match /procurementPools/{poolId} {
+      allow get: if isSignedIn() && isValidId(poolId) && existing().isPublic == true;
+      allow list: if isSignedIn() && existing().isPublic == true;
+      allow create: if isVerifiedUser() && isValidId(poolId)
+        && isValidProcurementPool(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(poolId)
+        && isValidProcurementPool(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (
+          existing().status != 'dispatched' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['participatingCount', 'totalAggregatedQty', 'status', 'bestQuotePrice', 'bestSupplierName', 'quotesSummary', 'updatedAt'])
+        ));
+    }
+  }
+}

@@ -1,0 +1,648 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Maximize2,
+  Minimize2,
+  Paperclip,
+  Send,
+  X,
+} from 'lucide-react';
+import { daysUntil } from '../lib/demoStore';
+import { rankSuppliersDeterministically } from '../lib/fairReachRanking';
+import type {
+  AssistantDraftAction,
+  InvoiceRecord,
+  Language,
+  MedicineBatch,
+  MedicineItem,
+  RescueCase,
+  SupplierOrder,
+  SupplierProfile,
+  WorkspaceSection,
+} from '../types/fairmeds';
+import { MitraCharacter, type MitraExpression } from './MitraCharacter';
+import { VoiceCaptureButton } from './VoiceCaptureButton';
+
+interface MitraAssistantProps {
+  lang: Language;
+  currentSection: WorkspaceSection;
+  selectedContext?: { medicineName?: string; batchNumber?: string };
+  reduceMotion?: boolean;
+  medicines: MedicineItem[];
+  batches: MedicineBatch[];
+  invoices: InvoiceRecord[];
+  rescueCases: RescueCase[];
+  suppliers: SupplierProfile[];
+  supplierOrders: SupplierOrder[];
+  onExecuteDraftAction: (action: AssistantDraftAction) => void;
+}
+
+interface ChatTurn {
+  role: 'mitra' | 'user';
+  text: string;
+  attachmentName?: string;
+  draftAction?: AssistantDraftAction | null;
+}
+
+const SECTION_SUGGESTIONS: Record<WorkspaceSection, { en: string[]; hi: string[] }> = {
+  home: {
+    en: [
+      'What needs my attention today?',
+      'Which medicines are expiring?',
+      'Add new stock.',
+      'Scan an invoice.',
+    ],
+    hi: [
+      'आज किन बातों पर ध्यान देना है?',
+      'कौन-सी दवाइयाँ एक्सपायर होने वाली हैं?',
+      'नया स्टॉक जोड़ें।',
+      'बिल स्कैन करें।',
+    ],
+  },
+  my_stock: {
+    en: ['Find a medicine.', 'Show low-stock items.', 'Which batches expire soon?'],
+    hi: ['दवा खोजें।', 'कम स्टॉक वाली दवाइयाँ दिखाएँ।', 'कौन-से बैच जल्द एक्सपायर होंगे?'],
+  },
+  stock_management: {
+    en: ['Add stock using voice.', 'Upload an invoice.', 'Update a batch.'],
+    hi: ['बोलकर स्टॉक जोड़ें।', 'बिल अपलोड करें।', 'बैच अपडेट करें।'],
+  },
+  find_medicines: {
+    en: ['Identify this medicine.', 'Scan a prescription.', 'Find pharmacy availability.'],
+    hi: ['इस दवा को पहचानें।', 'पर्चा स्कैन करें।', 'पास की दुकानों में उपलब्धता देखें।'],
+  },
+  suppliers_orders: {
+    en: ['Compare suppliers.', 'Create a demand request.', 'Show available quotations.'],
+    hi: ['सप्लायर की तुलना करें।', 'डिमांड रिक्वेस्ट बनाएँ।', 'उपलब्ध कोटेशन दिखाएँ।'],
+  },
+  reports: {
+    en: ["Explain this month's savings.", 'Show purchase trends.', 'Which suppliers performed best?'],
+    hi: ['इस महीने की बचत समझाएँ।', 'खरीद का रुझान दिखाएँ।', 'किस सप्लायर का प्रदर्शन सबसे अच्छा रहा?'],
+  },
+};
+
+const WELCOME_EN = "Namaste! I'm Mitra. What can I help you with today?";
+const WELCOME_HI = 'नमस्ते! मैं मित्र हूँ। आज मैं आपकी क्या मदद कर सकता हूँ?';
+
+export const MitraAssistant: React.FC<MitraAssistantProps> = ({
+  lang,
+  currentSection,
+  selectedContext,
+  reduceMotion = false,
+  medicines,
+  batches,
+  invoices,
+  rescueCases,
+  suppliers,
+  supplierOrders,
+  onExecuteDraftAction,
+}) => {
+  const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [mobileSheetFull, setMobileSheetFull] = useState(false);
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [voiceActive, setVoiceActive] = useState<{ recording: boolean; transcribing: boolean }>({
+    recording: false,
+    transcribing: false,
+  });
+  const [expressionOverride, setExpressionOverride] = useState<MitraExpression | null>(null);
+  const [attachName, setAttachName] = useState('');
+  const [attachBase64, setAttachBase64] = useState<string | undefined>();
+  const [attachMime, setAttachMime] = useState<string | undefined>();
+  const [messages, setMessages] = useState<ChatTurn[]>([
+    {
+      role: 'mitra',
+      text: lang === 'hi' ? WELCOME_HI : WELCOME_EN,
+    },
+  ]);
+
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setMessages((prev) => {
+      if (prev.length === 1 && prev[0].role === 'mitra') {
+        return [{ role: 'mitra', text: lang === 'hi' ? WELCOME_HI : WELCOME_EN }];
+      }
+      return prev;
+    });
+  }, [lang]);
+
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [messages, loading, open]);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) window.clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const flashExpression = (expr: MitraExpression, ms = 2600) => {
+    if (timerRef.current) window.clearTimeout(timerRef.current);
+    setExpressionOverride(expr);
+    timerRef.current = window.setTimeout(() => {
+      setExpressionOverride(null);
+    }, ms);
+  };
+
+  const activeExpression: MitraExpression = voiceActive.recording
+    ? 'listening'
+    : loading || voiceActive.transcribing
+    ? 'thinking'
+    : expressionOverride || 'idle';
+
+  const rankedSuppliers = useMemo(
+    () => rankSuppliersDeterministically(suppliers, supplierOrders),
+    [suppliers, supplierOrders]
+  );
+
+  const liveSnapshot = useMemo(() => {
+    const stockValueCost = batches.reduce((acc, b) => acc + b.purchasePrice * b.quantity, 0);
+    const stockValueMrp = medicines.reduce((acc, m) => acc + m.mrp * m.totalQty, 0);
+    const expiring = batches.filter(
+      (b) => b.quantity > 0 && b.status !== 'rescued' && daysUntil(b.expiryDate) <= 90
+    );
+    const expiryRiskValue = expiring.reduce((acc, b) => acc + b.purchasePrice * b.quantity, 0);
+    const actualSavedValue = rescueCases
+      .filter((r) => r.status === 'resolved')
+      .reduce((acc, r) => acc + r.recoveredAmount, 0);
+    const totalPurchases = invoices.reduce((acc, i) => acc + i.totalAmount, 0);
+
+    return {
+      medicines: medicines.map((m) => ({
+        id: m.id,
+        brandName: m.brandName,
+        composition: m.composition,
+        totalQty: m.totalQty,
+        reorderThreshold: m.reorderThreshold,
+        mrp: m.mrp,
+      })),
+      batches: batches.map((b) => ({
+        brandName: b.brandName,
+        batchNumber: b.batchNumber,
+        expiryDate: b.expiryDate,
+        daysLeft: daysUntil(b.expiryDate),
+        quantity: b.quantity,
+        valueAtRisk: Math.round(b.purchasePrice * b.quantity),
+        status: b.status,
+      })),
+      invoices: invoices.map((i) => ({
+        invoiceNumber: i.invoiceNumber,
+        supplierName: i.supplierName,
+        invoiceDate: i.invoiceDate,
+        totalAmount: i.totalAmount,
+        status: i.status,
+      })),
+      rankedSuppliers: rankedSuppliers.map((r) => ({
+        name: r.supplier.name,
+        confirmedOrdersCount: r.confirmedOrdersCount,
+        smoothedOnTimeRate: r.smoothedOnTimeRate,
+        smoothedCorrectRate: r.smoothedCorrectRate,
+        deterministicScore: r.deterministicScore,
+        drugLicenceStatus: r.supplier.drugLicenceStatus,
+      })),
+      reportsSummary: {
+        stockValueCost: Math.round(stockValueCost),
+        stockValueMrp: Math.round(stockValueMrp),
+        expiryRiskValue: Math.round(expiryRiskValue),
+        actualSavedValue: Math.round(actualSavedValue),
+        totalPurchases: Math.round(totalPurchases),
+      },
+    };
+  }, [medicines, batches, invoices, rescueCases, rankedSuppliers]);
+
+  const handleAttachment = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    setAttachName(f.name);
+    setAttachMime(f.type || 'image/jpeg');
+    const reader = new FileReader();
+    reader.onload = () => {
+      const s = String(reader.result || '');
+      setAttachBase64(s.includes(',') ? s.split(',')[1] : s);
+    };
+    reader.readAsDataURL(f);
+  };
+
+  const askMitra = async (textOverride?: string) => {
+    const q = (textOverride ?? input).trim();
+    if ((!q && !attachBase64) || loading) return;
+
+    const currentAttachName = attachName;
+    const currentAttachBase64 = attachBase64;
+    const currentAttachMime = attachMime;
+
+    setMessages((prev) => [
+      ...prev,
+      {
+        role: 'user',
+        text: q || `Uploaded file: ${currentAttachName}`,
+        attachmentName: currentAttachName || undefined,
+      },
+    ]);
+    if (!textOverride) setInput('');
+    setAttachName('');
+    setAttachBase64(undefined);
+    setAttachMime(undefined);
+    setLoading(true);
+
+    try {
+      const resp = await fetch('/api/ai/assistant', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: q,
+          language: lang,
+          currentSection,
+          selectedContext,
+          userRole: 'pharmacist',
+          fileBase64: currentAttachBase64,
+          mimeType: currentAttachMime,
+          snapshot: liveSnapshot,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || 'Mitra is unavailable');
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'mitra',
+          text: data.reply,
+          draftAction: (data.draftAction as AssistantDraftAction | null) || null,
+        },
+      ]);
+      flashExpression('responding', 2800);
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'mitra',
+          text:
+            err instanceof Error
+              ? `Could not reach Mitra right now (${err.message}). Please try again.`
+              : 'Mitra is temporarily unavailable. Please try again.',
+        },
+      ]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const suggestions = (SECTION_SUGGESTIONS[currentSection] || SECTION_SUGGESTIONS.home)[lang];
+
+  const expressionStatusText =
+    activeExpression === 'listening'
+      ? lang === 'hi'
+        ? 'सुन रहा हूँ...'
+        : 'Listening...'
+      : activeExpression === 'thinking'
+      ? lang === 'hi'
+        ? 'दुकान के रिकॉर्ड देख रहा हूँ...'
+        : 'Checking your store records...'
+      : activeExpression === 'success'
+      ? lang === 'hi'
+        ? 'तैयार है'
+        : 'Done'
+      : selectedContext?.medicineName
+      ? `Focused on: ${selectedContext.medicineName}${
+          selectedContext.batchNumber ? ` (${selectedContext.batchNumber})` : ''
+        }`
+      : lang === 'hi'
+      ? 'हिंदी · English · Hinglish'
+      : 'Hindi · English · Hinglish';
+
+  return (
+    <>
+      {/* Collapsed Handle: Glowing Botanical Firefly Launcher */}
+      {!open && (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label="Open Mitra AI Companion"
+          className="fixed bottom-4 right-4 md:bottom-auto md:right-0 md:top-1/2 md:-translate-y-1/2 z-40 hover:scale-[1.04] text-[#30342F] border border-[#315B4B]/35 px-4 py-2.5 md:px-3 md:py-4 rounded-full md:rounded-r-none md:rounded-l-2xl shadow-[0_10px_28px_-6px_rgba(36,69,54,0.28)] flex md:flex-col items-center gap-2 transition-all group"
+          style={{
+            background:
+              'linear-gradient(155deg, #FFFCF6 0%, #F3EDE2 52%, rgba(208,177,123,0.26) 100%)',
+          }}
+        >
+          <span className="relative">
+            <MitraCharacter expression="idle" size="md" reduceMotion={reduceMotion} />
+            <span
+              className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#D0B17B] ring-2 ring-[#FFFCF6]"
+              aria-hidden="true"
+            />
+          </span>
+          <span className="text-xs font-semibold text-[#244536] md:[writing-mode:vertical-rl] md:rotate-180 tracking-wide">
+            {lang === 'hi' ? 'मित्र से पूछें' : 'Ask Mitra'}
+          </span>
+        </button>
+      )}
+
+      {/* Open Companion Panel: Generous Desktop Centre-Right (432px / 560px), Mobile Expandable Bottom Sheet */}
+      {open && (
+        <aside
+          aria-label="Mitra AI Companion Panel"
+          className={`fixed z-50 bg-[#FFFCF6] border border-[#CFC6B6] shadow-[0_24px_60px_-14px_rgba(24,48,37,0.38)] flex flex-col overflow-hidden transition-all fm-enter
+            bottom-0 inset-x-0 rounded-t-2xl ${mobileSheetFull ? 'h-[92vh]' : 'h-[68vh]'}
+            md:inset-x-auto md:right-4 md:top-1/2 md:-translate-y-1/2 md:bottom-auto md:h-[min(700px,86vh)] md:rounded-2xl ${
+              expanded ? 'md:w-[560px]' : 'md:w-[432px]'
+            }`}
+        >
+          {/* Mobile Bottom-Sheet Drag/Expand Handle */}
+          <div className="md:hidden bg-[#244536] pt-2 pb-0.5 flex justify-center shrink-0">
+            <button
+              type="button"
+              onClick={() => setMobileSheetFull((f) => !f)}
+              aria-label={mobileSheetFull ? 'Shrink assistant sheet' : 'Expand assistant sheet'}
+              className="w-12 h-1.5 rounded-full bg-[#A7B5A0]/80"
+            />
+          </div>
+
+          {/* Rich Botanical Firefly Header Banner */}
+          <div
+            className="relative px-4 pt-4 pb-4 border-b border-[#DDD5C7] overflow-hidden shrink-0"
+            style={{
+              background:
+                'linear-gradient(135deg, #213F31 0%, #315B4B 48%, #7F967B 82%, #C9AD76 100%)',
+            }}
+          >
+            {/* Layered botanical SVG foliage corner art */}
+            <svg
+              viewBox="0 0 220 130"
+              fill="none"
+              className="absolute -right-4 -bottom-4 w-48 h-32 opacity-25 pointer-events-none"
+              aria-hidden="true"
+            >
+              <circle cx="165" cy="40" r="46" fill="#F5DFB0" fillOpacity="0.5" />
+              <path d="M55 124 C95 92, 130 56, 162 12" stroke="#FFFCF6" strokeWidth="2.2" />
+              <path d="M124 58 C88 48, 76 64, 90 80 C108 82, 118 72, 124 58 Z" fill="#A7B5A0" />
+              <path d="M138 82 C172 74, 186 88, 170 106 C152 108, 142 94, 138 82 Z" fill="#FFFCF6" />
+              <circle cx="96" cy="36" r="3" fill="#F5DFB0" />
+              <circle cx="182" cy="54" r="2.5" fill="#FFFCF6" />
+            </svg>
+
+            <div className="relative flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-[80px] h-[80px] rounded-full bg-gradient-to-br from-[#FFFCF6]/28 to-[#D0B17B]/20 ring-2 ring-[#F5DFB0]/45 shadow-inner flex items-center justify-center shrink-0">
+                  <MitraCharacter
+                    expression={activeExpression}
+                    size="lg"
+                    reduceMotion={reduceMotion}
+                  />
+                </div>
+                <div className="min-w-0 text-[#FFFCF6]">
+                  <p className="text-base font-semibold tracking-tight truncate font-display">
+                    {lang === 'hi' ? 'मित्र · आपका साथी' : 'Mitra · FairMeds Companion'}
+                  </p>
+                  <p className="text-xs text-[#EEF4EC] mt-0.5 truncate">{expressionStatusText}</p>
+                  <span className="inline-flex items-center gap-1.5 text-[11px] text-[#F5DFB0] bg-[#1A3327]/40 border border-[#F5DFB0]/25 px-2 py-0.5 rounded-full mt-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#F5DFB0]" />
+                    {lang === 'hi'
+                      ? 'पुष्टि के बिना कोई बदलाव नहीं'
+                      : 'Always confirms before changing stock'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setMobileSheetFull((f) => !f)}
+                  aria-label={mobileSheetFull ? 'Half height' : 'Full height'}
+                  className="md:hidden p-1.5 text-[#DCE4D8] hover:text-white rounded"
+                >
+                  {mobileSheetFull ? (
+                    <ChevronDown className="w-4 h-4" />
+                  ) : (
+                    <ChevronUp className="w-4 h-4" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setExpanded((e) => !e)}
+                  aria-label={expanded ? 'Compact assistant panel' : 'Expand assistant panel'}
+                  className="hidden md:inline-flex p-1.5 text-[#DCE4D8] hover:text-white rounded"
+                >
+                  {expanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  aria-label="Collapse Mitra"
+                  className="p-1.5 text-[#DCE4D8] hover:text-white rounded"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Conversation History */}
+          <div
+            ref={scrollRef}
+            className="p-4 space-y-3.5 overflow-y-auto flex-1"
+            style={{
+              background: 'linear-gradient(180deg, #F3EDE2 0%, #FAF6EE 100%)',
+            }}
+          >
+            {messages.map((m, idx) => (
+              <div
+                key={idx}
+                className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}
+              >
+                <div
+                  className={`flex items-end gap-2 max-w-[92%] ${
+                    m.role === 'user' ? 'flex-row-reverse' : 'flex-row'
+                  }`}
+                >
+                  {m.role === 'mitra' && (
+                    <div className="w-7 h-7 rounded-full bg-[#EAE3D7] border border-[#DDD5C7] flex items-center justify-center shrink-0 mb-0.5">
+                      <MitraCharacter expression="idle" size="xs" reduceMotion={reduceMotion} />
+                    </div>
+                  )}
+                  <div
+                    className={`px-3.5 py-2.5 rounded-2xl text-[13.5px] leading-relaxed ${
+                      m.role === 'user'
+                        ? 'text-[#FFFCF6] rounded-br-sm shadow-sm'
+                        : 'bg-[#FFFCF6] border border-[#DDD5C7] text-[#30342F] rounded-bl-sm shadow-[0_2px_8px_-4px_rgba(36,69,54,0.12)]'
+                    }`}
+                    style={
+                      m.role === 'user'
+                        ? { background: 'linear-gradient(135deg, #244536 0%, #315B4B 100%)' }
+                        : undefined
+                    }
+                  >
+                    {m.attachmentName && (
+                      <p className="text-[11px] opacity-85 mb-1 font-mono">
+                        Attachment: {m.attachmentName}
+                      </p>
+                    )}
+                    <p className="whitespace-pre-wrap">{m.text}</p>
+                  </div>
+                </div>
+
+                {/* Controlled Draft / Navigation Confirmation Card */}
+                {m.role === 'mitra' && m.draftAction && (
+                  <div className="mt-2 max-w-[90%] bg-[#D0B17B]/18 border border-[#D0B17B] rounded-lg p-3 text-xs space-y-2">
+                    <p className="font-semibold text-[#6D5020] flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-[#315B4B]" />
+                      <span>
+                        {m.draftAction.type === 'navigate'
+                          ? lang === 'hi'
+                            ? 'अनुभाग खोलने के लिए तैयार'
+                            : 'Ready to Open Section'
+                          : lang === 'hi'
+                          ? 'आपकी पुष्टि के लिए ड्राफ़्ट तैयार है'
+                          : 'Prefilled Draft Ready for Your Review'}
+                      </span>
+                    </p>
+                    {m.draftAction.stockDraft?.brandName && (
+                      <p className="text-[#30342F] font-mono text-[11px]">
+                        {m.draftAction.stockDraft.brandName}
+                        {m.draftAction.stockDraft.quantity
+                          ? ` · Qty ${m.draftAction.stockDraft.quantity}`
+                          : ''}
+                        {m.draftAction.stockDraft.expiryDate
+                          ? ` · Exp ${m.draftAction.stockDraft.expiryDate}`
+                          : ''}
+                      </p>
+                    )}
+                    {m.draftAction.poolDraft?.medicineName && (
+                      <p className="text-[#30342F] font-mono text-[11px]">
+                        Pool: {m.draftAction.poolDraft.medicineName} · Qty{' '}
+                        {m.draftAction.poolDraft.quantity}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        flashExpression('success', 2600);
+                        onExecuteDraftAction(m.draftAction!);
+                      }}
+                      className="min-h-[36px] px-3.5 py-1.5 bg-[#315B4B] hover:bg-[#244536] text-[#FFFCF6] rounded-md text-[11px] font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <span>
+                        {m.draftAction.type === 'navigate'
+                          ? lang === 'hi'
+                            ? 'अनुभाग खोलें'
+                            : 'Open Section'
+                          : lang === 'hi'
+                          ? 'फ़ॉर्म जांचें व पुष्टि करें'
+                          : 'Review Prefilled Form'}
+                      </span>
+                      <ArrowRight className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+
+            {loading && (
+              <div className="flex items-center gap-2.5 text-xs text-[#5A6056] bg-[#FFFCF6] border border-[#DDD5C7] rounded-xl px-3.5 py-2.5 w-fit">
+                <MitraCharacter expression="thinking" size="xs" reduceMotion={reduceMotion} />
+                <span>
+                  {lang === 'hi' ? 'दुकान के रिकॉर्ड देख रहा हूँ...' : 'Checking your store records...'}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Page-Specific Contextual Prompts */}
+          <div className="px-3 py-2 bg-[#EAE3D7] border-t border-[#DDD5C7] flex flex-wrap gap-1.5 shrink-0">
+            {suggestions.map((opt) => (
+              <button
+                key={opt}
+                type="button"
+                onClick={() => askMitra(opt)}
+                className="text-left text-[11px] font-medium px-2.5 py-1.5 bg-[#FFFCF6] hover:bg-[#A7B5A0]/25 border border-[#CFC6B6] text-[#30342F] rounded transition-colors"
+              >
+                {opt}
+              </button>
+            ))}
+          </div>
+
+          {/* Attachment Preview Chip */}
+          {attachName && (
+            <div className="px-3 py-1.5 bg-[#A7B5A0]/25 border-t border-[#A7B5A0] flex items-center justify-between text-[11px] text-[#315B4B] shrink-0">
+              <span className="truncate">Attached: {attachName}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setAttachName('');
+                  setAttachBase64(undefined);
+                  setAttachMime(undefined);
+                }}
+                className="underline ml-2 shrink-0"
+              >
+                Remove
+              </button>
+            </div>
+          )}
+
+          {/* Large, Approachable Input Composer: Attachment + Voice + Large Input + Send */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              askMitra();
+            }}
+            className="p-2.5 bg-[#FFFCF6] border-t border-[#DDD5C7] flex items-center gap-1.5 shrink-0"
+          >
+            <label
+              title="Attach medicine strip, bill, or prescription image/PDF"
+              className="min-h-[44px] min-w-[42px] bg-[#F3EDE2] hover:bg-[#EAE3D7] border border-[#CFC6B6] rounded-md flex items-center justify-center cursor-pointer text-[#5A6056]"
+            >
+              <Paperclip className="w-4 h-4" />
+              <input
+                type="file"
+                accept="image/*,.pdf"
+                onChange={handleAttachment}
+                className="hidden"
+              />
+            </label>
+
+            <VoiceCaptureButton
+              compact
+              label=""
+              onTranscript={(t) => askMitra(t)}
+              onStateChange={setVoiceActive}
+              onError={(err) =>
+                setMessages((prev) => [...prev, { role: 'mitra', text: err }])
+              }
+            />
+
+            <input
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder={
+                lang === 'hi'
+                  ? 'हिंदी, Hinglish या English में पूछें...'
+                  : 'Ask in English, Hindi, or Hinglish...'
+              }
+              className="flex-1 min-h-[44px] px-3.5 bg-[#F3EDE2] border border-[#CFC6B6] rounded-md text-sm text-[#30342F] focus:outline-none focus:ring-2 focus:ring-[#315B4B]"
+            />
+
+            <button
+              type="submit"
+              disabled={loading || (!input.trim() && !attachBase64)}
+              aria-label="Send message to Mitra"
+              className="min-h-[44px] min-w-[44px] bg-[#315B4B] hover:bg-[#26483B] text-[#FFFCF6] rounded-md flex items-center justify-center disabled:opacity-50 transition-colors"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          </form>
+        </aside>
+      )}
+    </>
+  );
+};

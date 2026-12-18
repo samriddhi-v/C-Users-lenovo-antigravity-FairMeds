@@ -1,0 +1,304 @@
+{
+  "entities": {
+    "Pharmacy": {
+      "title": "Pharmacy",
+      "description": "Registered neighborhood pharmacy profile and settings.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "drugLicenceNo": { "type": "string", "minLength": 3, "maxLength": 60 },
+        "gstin": { "type": "string", "minLength": 5, "maxLength": 20 },
+        "address": { "type": "string", "minLength": 3, "maxLength": 240 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "phone": { "type": "string", "minLength": 6, "maxLength": 24 },
+        "language": { "type": "string", "enum": ["en", "hi"] },
+        "notificationsEnabled": { "type": "boolean" },
+        "expiryAlertDays": { "type": "number" },
+        "lowStockDefault": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "drugLicenceNo", "gstin", "address", "city", "phone", "language", "notificationsEnabled", "expiryAlertDays", "lowStockDefault", "createdAt", "updatedAt"]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Pharmacy owner or staff account with role permissions.",
+      "type": "object",
+      "properties": {
+        "pharmacyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "minLength": 4, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["owner", "pharmacist", "assistant"] },
+        "permissions": { "type": "array" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pharmacyId", "ownerId", "name", "email", "role", "permissions", "active", "createdAt", "updatedAt"]
+    },
+    "Medicine": {
+      "title": "Medicine",
+      "description": "Medicine catalogue item stocked at the pharmacy.",
+      "type": "object",
+      "properties": {
+        "pharmacyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "brandName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "composition": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "strength": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "dosageForm": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "manufacturer": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "mrp": { "type": "number" },
+        "reorderThreshold": { "type": "number" },
+        "totalQty": { "type": "number" },
+        "patientVisible": { "type": "boolean" },
+        "fastSlowClass": { "type": "string", "enum": ["fast", "moderate", "slow"] },
+        "lastVerifiedAt": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pharmacyId", "ownerId", "brandName", "composition", "strength", "dosageForm", "manufacturer", "mrp", "reorderThreshold", "totalQty", "patientVisible", "fastSlowClass", "lastVerifiedAt", "createdAt", "updatedAt"]
+    },
+    "MedicineBatch": {
+      "title": "MedicineBatch",
+      "description": "Physical medicine batch with expiry and purchase details.",
+      "type": "object",
+      "properties": {
+        "pharmacyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "medicineId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "brandName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "batchNumber": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "expiryDate": { "type": "string", "minLength": 7, "maxLength": 20 },
+        "quantity": { "type": "number" },
+        "purchasePrice": { "type": "number" },
+        "mrp": { "type": "number" },
+        "supplierName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["active", "near_expiry", "returned", "rescued", "expired"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pharmacyId", "ownerId", "medicineId", "brandName", "batchNumber", "expiryDate", "quantity", "purchasePrice", "mrp", "supplierName", "status", "createdAt", "updatedAt"]
+    },
+    "StockLog": {
+      "title": "StockLog",
+      "description": "Immutable stock movement audit log.",
+      "type": "object",
+      "properties": {
+        "pharmacyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "medicineId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "brandName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "batchNumber": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "actionType": { "type": "string", "enum": ["add", "sale", "return", "damage", "correction", "invoice", "rescue"] },
+        "deltaQty": { "type": "number" },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "performedBy": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pharmacyId", "ownerId", "medicineId", "brandName", "batchNumber", "actionType", "deltaQty", "reason", "performedBy", "createdAt"]
+    },
+    "InvoiceRecord": {
+      "title": "InvoiceRecord",
+      "description": "Supplier invoice verification and stock capture record.",
+      "type": "object",
+      "properties": {
+        "pharmacyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invoiceNumber": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "supplierName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "invoiceDate": { "type": "string", "minLength": 4, "maxLength": 30 },
+        "totalAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending_verification", "verified", "approved"] },
+        "sourceType": { "type": "string", "enum": ["image", "pdf", "spreadsheet", "voice", "manual"] },
+        "itemCount": { "type": "number" },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pharmacyId", "ownerId", "invoiceNumber", "supplierName", "invoiceDate", "totalAmount", "status", "sourceType", "itemCount", "notes", "createdAt", "updatedAt"]
+    },
+    "RescueCase": {
+      "title": "RescueCase",
+      "description": "Expiry rescue workflow case for near-expiry batches.",
+      "type": "object",
+      "properties": {
+        "pharmacyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "batchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "medicineId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "brandName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "batchNumber": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "expiryDate": { "type": "string", "minLength": 7, "maxLength": 20 },
+        "quantity": { "type": "number" },
+        "valueAtRisk": { "type": "number" },
+        "recoveredAmount": { "type": "number" },
+        "actionType": { "type": "string", "enum": ["supplier_return", "inter_pharmacy_transfer", "discount_clearance", "write_off"] },
+        "status": { "type": "string", "enum": ["open", "in_progress", "resolved"] },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pharmacyId", "ownerId", "batchId", "medicineId", "brandName", "batchNumber", "expiryDate", "quantity", "valueAtRisk", "recoveredAmount", "actionType", "status", "notes", "createdAt", "updatedAt"]
+    },
+    "SupplierOrder": {
+      "title": "SupplierOrder",
+      "description": "Order or delivery dispute placed with a FairReach supplier.",
+      "type": "object",
+      "properties": {
+        "pharmacyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "itemsSummary": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "totalAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["ordered", "delivered", "disputed"] },
+        "disputeReason": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pharmacyId", "ownerId", "supplierId", "supplierName", "itemsSummary", "totalAmount", "status", "disputeReason", "createdAt", "updatedAt"]
+    },
+    "PoolRequest": {
+      "title": "PoolRequest",
+      "description": "Private individual pharmacy requirement queued for collective procurement.",
+      "type": "object",
+      "properties": {
+        "pharmacyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "poolId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "medicineName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "composition": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "quantity": { "type": "number" },
+        "maxUnitPrice": { "type": "number" },
+        "status": { "type": "string", "enum": ["queued_private", "aggregated_rfq", "approved", "declined", "delivered"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pharmacyId", "ownerId", "poolId", "medicineName", "composition", "quantity", "maxUnitPrice", "status", "createdAt", "updatedAt"]
+    },
+    "PublicAvailability": {
+      "title": "PublicAvailability",
+      "description": "Patient-visible medicine stock availability without private pharmacy margins.",
+      "type": "object",
+      "properties": {
+        "pharmacyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "locality": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "timings": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "brandName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "composition": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "strength": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "dosageForm": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "mrp": { "type": "number" },
+        "inStock": { "type": "boolean" },
+        "alternatives": { "type": "array" },
+        "lastVerifiedAt": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pharmacyId", "ownerId", "storeName", "locality", "city", "timings", "brandName", "composition", "strength", "dosageForm", "mrp", "inStock", "alternatives", "lastVerifiedAt", "isPublic", "updatedAt"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "FairReach verified or emerging medicine supplier directory entry.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "distanceKm": { "type": "number" },
+        "drugLicenceStatus": { "type": "string", "enum": ["verified", "pending"] },
+        "gstStatus": { "type": "string", "enum": ["verified", "pending"] },
+        "confirmedOrdersCount": { "type": "number" },
+        "onTimeRate": { "type": "number" },
+        "accuracyRate": { "type": "number" },
+        "isNewSmallSupplier": { "type": "boolean" },
+        "specialties": { "type": "array" },
+        "catalogSummary": { "type": "array" },
+        "businessContact": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "locality": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "isPublic": { "type": "boolean" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "city", "distanceKm", "drugLicenceStatus", "gstStatus", "confirmedOrdersCount", "onTimeRate", "accuracyRate", "isNewSmallSupplier", "specialties", "catalogSummary", "businessContact", "locality", "isPublic", "ownerId", "createdAt", "updatedAt"]
+    },
+    "ProcurementPool": {
+      "title": "ProcurementPool",
+      "description": "Aggregated multi-pharmacy purchasing pool visible once threshold checks apply.",
+      "type": "object",
+      "properties": {
+        "medicineName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "composition": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "strength": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "participatingCount": { "type": "number" },
+        "thresholdCount": { "type": "number" },
+        "totalAggregatedQty": { "type": "number" },
+        "status": { "type": "string", "enum": ["collecting", "rfq_open", "quotes_ready", "approved", "dispatched"] },
+        "baselineUnitPrice": { "type": "number" },
+        "bestQuotePrice": { "type": "number" },
+        "bestSupplierName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "quotesSummary": { "type": "array" },
+        "isPublic": { "type": "boolean" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["medicineName", "composition", "strength", "participatingCount", "thresholdCount", "totalAggregatedQty", "status", "baselineUnitPrice", "bestQuotePrice", "bestSupplierName", "quotesSummary", "isPublic", "ownerId", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/pharmacies/{pharmacyId}": {
+      "schema": { "$ref": "#/entities/Pharmacy" },
+      "description": "Pharmacy account profile and settings owned by the authenticated pharmacist."
+    },
+    "/pharmacies/{pharmacyId}/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/StaffMember" },
+      "description": "Staff accounts and permissions belonging to a pharmacy."
+    },
+    "/pharmacies/{pharmacyId}/medicines/{medicineId}": {
+      "schema": { "$ref": "#/entities/Medicine" },
+      "description": "Physical medicine inventory master list."
+    },
+    "/pharmacies/{pharmacyId}/batches/{batchId}": {
+      "schema": { "$ref": "#/entities/MedicineBatch" },
+      "description": "Batch-level expiry and purchase cost tracking."
+    },
+    "/pharmacies/{pharmacyId}/stockLogs/{logId}": {
+      "schema": { "$ref": "#/entities/StockLog" },
+      "description": "Audit log of stock additions, sales, returns, damages, and corrections."
+    },
+    "/pharmacies/{pharmacyId}/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/InvoiceRecord" },
+      "description": "Captured supplier invoices and verification status."
+    },
+    "/pharmacies/{pharmacyId}/rescueCases/{caseId}": {
+      "schema": { "$ref": "#/entities/RescueCase" },
+      "description": "Expiry rescue workflow records and recovered savings."
+    },
+    "/pharmacies/{pharmacyId}/supplierOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/SupplierOrder" },
+      "description": "Orders and delivery disputes with FairReach suppliers."
+    },
+    "/pharmacies/{pharmacyId}/poolRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/PoolRequest" },
+      "description": "Private individual pharmacy procurement requirements prior to aggregation."
+    },
+    "/publicAvailability/{availId}": {
+      "schema": { "$ref": "#/entities/PublicAvailability" },
+      "description": "Patient-discoverable medicine stock availability across participating pharmacies."
+    },
+    "/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "FairReach supplier directory and Trust Passport records."
+    },
+    "/procurementPools/{poolId}": {
+      "schema": { "$ref": "#/entities/ProcurementPool" },
+      "description": "Collective procurement pools and aggregated RFQ quotes."
+    }
+  }
+}

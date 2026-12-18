@@ -1,0 +1,681 @@
+import type {
+  InvoiceRecord,
+  Language,
+  MedicineBatch,
+  MedicineItem,
+  PharmacyProfile,
+  PoolRequest,
+  ProcurementPoolItem,
+  PublicAvailabilityItem,
+  RescueCase,
+  StockLogEntry,
+  SupplierOrder,
+  SupplierProfile,
+} from '../types/fairmeds';
+
+export interface WorkspaceState {
+  pharmacy: PharmacyProfile;
+  medicines: MedicineItem[];
+  batches: MedicineBatch[];
+  stockLogs: StockLogEntry[];
+  invoices: InvoiceRecord[];
+  rescueCases: RescueCase[];
+  supplierOrders: SupplierOrder[];
+  poolRequests: PoolRequest[];
+  suppliers: SupplierProfile[];
+  pools: ProcurementPoolItem[];
+  publicAvailability: PublicAvailabilityItem[];
+}
+
+export function addDaysIso(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+export function daysUntil(dateStr: string): number {
+  const target = new Date(dateStr).getTime();
+  if (Number.isNaN(target)) return 999;
+  return Math.ceil((target - Date.now()) / (1000 * 60 * 60 * 24));
+}
+
+export function getVerificationFreshness(
+  verifiedStr: string,
+  lang: Language
+): { label: string; tone: 'fresh' | 'aging' | 'stale' } {
+  const parsed = new Date(verifiedStr.replace(' ', 'T')).getTime();
+  if (Number.isNaN(parsed)) {
+    return {
+      label: lang === 'hi' ? 'हाल ही में सत्यापित नहीं' : 'Not recently verified',
+      tone: 'stale',
+    };
+  }
+  const diffDays = Math.floor((Date.now() - parsed) / (1000 * 60 * 60 * 24));
+  if (diffDays <= 0) {
+    return {
+      label: lang === 'hi' ? 'आज सत्यापित' : 'Verified today',
+      tone: 'fresh',
+    };
+  }
+  if (diffDays === 1) {
+    return {
+      label: lang === 'hi' ? '1 दिन पहले सत्यापित' : 'Verified 1 day ago',
+      tone: 'aging',
+    };
+  }
+  if (diffDays <= 4) {
+    return {
+      label: lang === 'hi' ? `${diffDays} दिन पहले सत्यापित` : `Verified ${diffDays} days ago`,
+      tone: 'aging',
+    };
+  }
+  return {
+    label: lang === 'hi' ? 'हाल ही में सत्यापित नहीं' : 'Not recently verified',
+    tone: 'stale',
+  };
+}
+
+export function createInitialDemoState(): WorkspaceState {
+  const todayStamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
+  const twoDaysAgoStamp = `${addDaysIso(-2)} 11:20`;
+  const sevenDaysAgoStamp = `${addDaysIso(-7)} 18:10`;
+  const demoUid = 'demo_pharmacy';
+
+  const pharmacy: PharmacyProfile = {
+    id: demoUid,
+    ownerId: demoUid,
+    name: 'Saraswati Medico (Sample Store)',
+    drugLicenceNo: 'KA-BNG-20B-44912 (Demo)',
+    gstin: '29AABCS4412K1Z5',
+    address: '14, 12th Main Road, Indiranagar',
+    city: 'Bengaluru',
+    phone: '+91 98450 22319',
+    language: 'en',
+    notificationsEnabled: true,
+    expiryAlertDays: 90,
+    lowStockDefault: 15,
+  };
+
+  const medicines: MedicineItem[] = [
+    {
+      id: 'med_dolo650',
+      pharmacyId: demoUid,
+      ownerId: demoUid,
+      brandName: 'Dolo 650 Tablet',
+      composition: 'Paracetamol IP',
+      strength: '650 mg',
+      dosageForm: 'Tablet',
+      manufacturer: 'Micro Labs Ltd',
+      mrp: 33.76,
+      reorderThreshold: 25,
+      totalQty: 68,
+      patientVisible: true,
+      fastSlowClass: 'fast',
+      lastVerifiedAt: todayStamp,
+      updatedAtLabel: addDaysIso(0),
+    },
+    {
+      id: 'med_augmentin625',
+      pharmacyId: demoUid,
+      ownerId: demoUid,
+      brandName: 'Augmentin 625 Duo',
+      composition: 'Amoxycillin 500mg + Clavulanic Acid 125mg',
+      strength: '625 mg',
+      dosageForm: 'Tablet',
+      manufacturer: 'GlaxoSmithKline',
+      mrp: 201.71,
+      reorderThreshold: 15,
+      totalQty: 11,
+      patientVisible: true,
+      fastSlowClass: 'fast',
+      lastVerifiedAt: todayStamp,
+      updatedAtLabel: addDaysIso(-1),
+    },
+    {
+      id: 'med_pand',
+      pharmacyId: demoUid,
+      ownerId: demoUid,
+      brandName: 'Pan-D Capsule PR',
+      composition: 'Pantoprazole 40mg + Domperidone 30mg',
+      strength: '40mg / 30mg',
+      dosageForm: 'Capsule',
+      manufacturer: 'Alkem Laboratories',
+      mrp: 210.0,
+      reorderThreshold: 20,
+      totalQty: 42,
+      patientVisible: true,
+      fastSlowClass: 'fast',
+      lastVerifiedAt: twoDaysAgoStamp,
+      updatedAtLabel: addDaysIso(-2),
+    },
+    {
+      id: 'med_telma40',
+      pharmacyId: demoUid,
+      ownerId: demoUid,
+      brandName: 'Telma 40 Tablet',
+      composition: 'Telmisartan IP',
+      strength: '40 mg',
+      dosageForm: 'Tablet',
+      manufacturer: 'Glenmark Pharma',
+      mrp: 196.5,
+      reorderThreshold: 18,
+      totalQty: 34,
+      patientVisible: true,
+      fastSlowClass: 'fast',
+      lastVerifiedAt: twoDaysAgoStamp,
+      updatedAtLabel: addDaysIso(-2),
+    },
+    {
+      id: 'med_glycometgp1',
+      pharmacyId: demoUid,
+      ownerId: demoUid,
+      brandName: 'Glycomet-GP 1',
+      composition: 'Glimepiride 1mg + Metformin 500mg SR',
+      strength: '1mg / 500mg',
+      dosageForm: 'Tablet',
+      manufacturer: 'USV Pvt Ltd',
+      mrp: 148.0,
+      reorderThreshold: 15,
+      totalQty: 9,
+      patientVisible: true,
+      fastSlowClass: 'moderate',
+      lastVerifiedAt: sevenDaysAgoStamp,
+      updatedAtLabel: addDaysIso(-5),
+    },
+    {
+      id: 'med_azithral500',
+      pharmacyId: demoUid,
+      ownerId: demoUid,
+      brandName: 'Azithral 500 Tablet',
+      composition: 'Azithromycin IP',
+      strength: '500 mg',
+      dosageForm: 'Tablet',
+      manufacturer: 'Alembic Pharma',
+      mrp: 131.9,
+      reorderThreshold: 12,
+      totalQty: 26,
+      patientVisible: true,
+      fastSlowClass: 'moderate',
+      lastVerifiedAt: todayStamp,
+      updatedAtLabel: addDaysIso(0),
+    },
+    {
+      id: 'med_ascorills',
+      pharmacyId: demoUid,
+      ownerId: demoUid,
+      brandName: 'Ascoril LS Syrup',
+      composition: 'Levosalbutamol + Ambroxol + Guaiphenesin',
+      strength: '100 ml',
+      dosageForm: 'Syrup',
+      manufacturer: 'Glenmark Pharma',
+      mrp: 124.0,
+      reorderThreshold: 10,
+      totalQty: 0, // Out of stock!
+      patientVisible: true,
+      fastSlowClass: 'slow',
+      lastVerifiedAt: todayStamp,
+      updatedAtLabel: addDaysIso(-1),
+    },
+  ];
+
+  const batches: MedicineBatch[] = [
+    {
+      id: 'bat_dolo_1',
+      pharmacyId: demoUid,
+      ownerId: demoUid,
+      medicineId: 'med_dolo650',
+      brandName: 'Dolo 650 Tablet',
+      batchNumber: 'DL2509A',
+      expiryDate: addDaysIso(320),
+      quantity: 48,
+      purchasePrice: 24.5,
+      mrp: 33.76,
+      supplierName: 'Kaveri Pharma Distributors',
+      status: 'active',
+      lastUpdated: addDaysIso(-2),
+    },
+    {
+      id: 'bat_dolo_2',
+      pharmacyId: demoUid,
+      ownerId: demoUid,
+      medicineId: 'med_dolo650',
+      brandName: 'Dolo 650 Tablet',
+      batchNumber: 'DL2412C',
+      expiryDate: addDaysIso(74),
+      quantity: 20,
+      purchasePrice: 23.8,
+      mrp: 33.76,
+      supplierName: 'Nanda Generic House',
+      status: 'near_expiry',
+      lastUpdated: addDaysIso(-10),
+    },
+    {
+      id: 'bat_aug_1',
+      pharmacyId: demoUid,
+      ownerId: demoUid,
+      medicineId: 'med_augmentin625',
+      brandName: 'Augmentin 625 Duo',
+      batchNumber: 'AG9921C',
+      expiryDate: addDaysIso(12),
+      quantity: 11,
+      purchasePrice: 152.0,
+      mrp: 201.71,
+      supplierName: 'Shree Sai Medico Wholesale',
+      status: 'near_expiry',
+      lastUpdated: addDaysIso(-1),
+    },
+    {
+      id: 'bat_pand_1',
+      pharmacyId: demoUid,
+      ownerId: demoUid,
+      medicineId: 'med_pand',
+      brandName: 'Pan-D Capsule PR',
+      batchNumber: 'PD4012B',
+      expiryDate: addDaysIso(26),
+      quantity: 22,
+      purchasePrice: 148.0,
+      mrp: 210.0,
+      supplierName: 'Nanda Generic House',
+      status: 'near_expiry',
+      lastUpdated: addDaysIso(-2),
+    },
+    {
+      id: 'bat_pand_2',
+      pharmacyId: demoUid,
+      ownerId: demoUid,
+      medicineId: 'med_pand',
+      brandName: 'Pan-D Capsule PR',
+      batchNumber: 'PD8840K',
+      expiryDate: addDaysIso(410),
+      quantity: 20,
+      purchasePrice: 145.0,
+      mrp: 210.0,
+      supplierName: 'Kaveri Pharma Distributors',
+      status: 'active',
+      lastUpdated: addDaysIso(-2),
+    },
+    {
+      id: 'bat_telma_1',
+      pharmacyId: demoUid,
+      ownerId: demoUid,
+      medicineId: 'med_telma40',
+      brandName: 'Telma 40 Tablet',
+      batchNumber: 'TL3102X',
+      expiryDate: addDaysIso(54),
+      quantity: 34,
+      purchasePrice: 142.0,
+      mrp: 196.5,
+      supplierName: 'Nanda Generic House',
+      status: 'near_expiry',
+      lastUpdated: addDaysIso(-4),
+    },
+    {
+      id: 'bat_gly_1',
+      pharmacyId: demoUid,
+      ownerId: demoUid,
+      medicineId: 'med_glycometgp1',
+      brandName: 'Glycomet-GP 1',
+      batchNumber: 'GL7719M',
+      expiryDate: addDaysIso(290),
+      quantity: 9,
+      purchasePrice: 108.0,
+      mrp: 148.0,
+      supplierName: 'Kaveri Pharma Distributors',
+      status: 'active',
+      lastUpdated: addDaysIso(-5),
+    },
+    {
+      id: 'bat_azi_1',
+      pharmacyId: demoUid,
+      ownerId: demoUid,
+      medicineId: 'med_azithral500',
+      brandName: 'Azithral 500 Tablet',
+      batchNumber: 'AZ5108R',
+      expiryDate: addDaysIso(195),
+      quantity: 26,
+      purchasePrice: 92.0,
+      mrp: 131.9,
+      supplierName: 'Bharati Micro Distributors',
+      status: 'active',
+      lastUpdated: addDaysIso(0),
+    },
+  ];
+
+  const stockLogs: StockLogEntry[] = [
+    {
+      id: 'log_1',
+      pharmacyId: demoUid,
+      ownerId: demoUid,
+      medicineId: 'med_dolo650',
+      brandName: 'Dolo 650 Tablet',
+      batchNumber: 'DL2509A',
+      actionType: 'invoice',
+      deltaQty: 48,
+      reason: 'Approved Invoice #KVR-2041',
+      performedBy: 'Anjali Sharma',
+      timestampLabel: `${addDaysIso(-2)} 10:15`,
+    },
+    {
+      id: 'log_2',
+      pharmacyId: demoUid,
+      ownerId: demoUid,
+      medicineId: 'med_augmentin625',
+      brandName: 'Augmentin 625 Duo',
+      batchNumber: 'AG9921C',
+      actionType: 'sale',
+      deltaQty: -4,
+      reason: 'Counter prescription dispensing',
+      performedBy: 'Rohan Verma',
+      timestampLabel: `${addDaysIso(-1)} 17:40`,
+    },
+    {
+      id: 'log_3',
+      pharmacyId: demoUid,
+      ownerId: demoUid,
+      medicineId: 'med_ascorills',
+      brandName: 'Ascoril LS Syrup',
+      batchNumber: 'AS1102D',
+      actionType: 'sale',
+      deltaQty: -3,
+      reason: 'Last bottles sold at counter',
+      performedBy: 'Rohan Verma',
+      timestampLabel: `${addDaysIso(-1)} 19:20`,
+    },
+  ];
+
+  const invoices: InvoiceRecord[] = [
+    {
+      id: 'inv_1',
+      pharmacyId: demoUid,
+      ownerId: demoUid,
+      invoiceNumber: 'KVR-2041',
+      supplierName: 'Kaveri Pharma Distributors',
+      invoiceDate: addDaysIso(-2),
+      totalAmount: 4820,
+      status: 'approved',
+      sourceType: 'image',
+      itemCount: 4,
+      notes: 'Verified and added to stock.',
+    },
+    {
+      id: 'inv_2',
+      pharmacyId: demoUid,
+      ownerId: demoUid,
+      invoiceNumber: 'BMD-118',
+      supplierName: 'Bharati Micro Distributors',
+      invoiceDate: addDaysIso(-1),
+      totalAmount: 2940,
+      status: 'pending_verification',
+      sourceType: 'pdf',
+      itemCount: 2,
+      notes: 'Pending pharmacist check on batch expiry dates.',
+    },
+  ];
+
+  const rescueCases: RescueCase[] = [
+    {
+      id: 'rc_1',
+      pharmacyId: demoUid,
+      ownerId: demoUid,
+      batchId: 'bat_pand_old',
+      medicineId: 'med_pand',
+      brandName: 'Pan-D Capsule PR',
+      batchNumber: 'PD3801A',
+      expiryDate: addDaysIso(-12),
+      quantity: 18,
+      valueAtRisk: 2664,
+      recoveredAmount: 2398,
+      actionType: 'supplier_return',
+      status: 'resolved',
+      notes: 'Credit note settled by Nanda Generic House.',
+    },
+    {
+      id: 'rc_2',
+      pharmacyId: demoUid,
+      ownerId: demoUid,
+      batchId: 'bat_aug_1',
+      medicineId: 'med_augmentin625',
+      brandName: 'Augmentin 625 Duo',
+      batchNumber: 'AG9921C',
+      expiryDate: addDaysIso(12),
+      quantity: 11,
+      valueAtRisk: 1672,
+      recoveredAmount: 0,
+      actionType: 'supplier_return',
+      status: 'open',
+      notes: 'Eligible for supplier credit return before month end.',
+    },
+  ];
+
+  const suppliers: SupplierProfile[] = [
+    {
+      id: 'sup_kaveri',
+      name: 'Kaveri Pharma Distributors (Demo)',
+      city: 'Bengaluru',
+      distanceKm: 3.4,
+      drugLicenceStatus: 'verified',
+      gstStatus: 'verified',
+      confirmedOrdersCount: 248,
+      onTimeRate: 96,
+      accuracyRate: 98,
+      isNewSmallSupplier: false,
+      specialties: ['Fever & Pain', 'Cardiac Care', 'Diabetes'],
+      catalogSummary: ['Dolo 650 · ₹23.80/strip', 'Telma 40 · ₹140.50/strip', 'Glycomet-GP 1 · ₹106.00/strip'],
+      businessContact: '+91 80 2528 4100',
+      locality: 'Domlur Layout',
+      isPublic: true,
+      ownerId: demoUid,
+    },
+    {
+      id: 'sup_bharati',
+      name: 'Bharati Micro Distributors (Demo)',
+      city: 'Bengaluru',
+      distanceKm: 2.2,
+      drugLicenceStatus: 'verified',
+      gstStatus: 'verified',
+      confirmedOrdersCount: 4,
+      onTimeRate: 100,
+      accuracyRate: 100,
+      isNewSmallSupplier: true,
+      specialties: ['Antibiotics', 'Calcium & Cough', 'Same-Day Van'],
+      catalogSummary: ['Azithral 500 · ₹89.50/strip', 'Shelcal 500 · ₹98.00/strip', 'Ascoril LS · ₹89.00/bottle'],
+      businessContact: '+91 97401 88120',
+      locality: 'CV Raman Nagar',
+      isPublic: true,
+      ownerId: demoUid,
+    },
+    {
+      id: 'sup_nanda',
+      name: 'Nanda Generic House (Demo)',
+      city: 'Bengaluru',
+      distanceKm: 5.1,
+      drugLicenceStatus: 'verified',
+      gstStatus: 'verified',
+      confirmedOrdersCount: 112,
+      onTimeRate: 94,
+      accuracyRate: 96,
+      isNewSmallSupplier: false,
+      specialties: ['Gastro', 'Essential Generics'],
+      catalogSummary: ['Pan-D PR · ₹144.00/strip', 'Augmentin 625 · ₹149.00/strip'],
+      businessContact: '+91 80 4120 7788',
+      locality: 'Ulsoor Market',
+      isPublic: true,
+      ownerId: demoUid,
+    },
+    {
+      id: 'sup_arogya',
+      name: 'Arogya Gramin Supply Co-op (Demo)',
+      city: 'Bengaluru',
+      distanceKm: 4.5,
+      drugLicenceStatus: 'verified',
+      gstStatus: 'pending',
+      confirmedOrdersCount: 2,
+      onTimeRate: 100,
+      accuracyRate: 100,
+      isNewSmallSupplier: true,
+      specialties: ['Essential Generics', 'No Minimum Order'],
+      catalogSummary: ['Dolo 650 · ₹23.40/strip', 'Pan-D PR · ₹143.50/strip'],
+      businessContact: '+91 99002 65432',
+      locality: 'KR Puram',
+      isPublic: true,
+      ownerId: demoUid,
+    },
+  ];
+
+  const supplierOrders: SupplierOrder[] = [
+    {
+      id: 'so_1',
+      pharmacyId: demoUid,
+      ownerId: demoUid,
+      supplierId: 'sup_bharati',
+      supplierName: 'Bharati Micro Distributors (Demo)',
+      itemsSummary: 'Azithral 500 (26 strips)',
+      totalAmount: 2392,
+      status: 'delivered',
+      disputeReason: '',
+      dateLabel: addDaysIso(-1),
+    },
+  ];
+
+  const pools: ProcurementPoolItem[] = [
+    {
+      id: 'pool_dolo_650',
+      medicineName: 'Dolo 650 Tablet',
+      composition: 'Paracetamol IP',
+      strength: '650 mg',
+      participatingCount: 7,
+      thresholdCount: 5,
+      totalAggregatedQty: 950,
+      status: 'quotes_ready',
+      baselineUnitPrice: 24.8,
+      bestQuotePrice: 21.9,
+      bestSupplierName: 'Nanda Generic House (Demo)',
+      quotesSummary: [
+        'Nanda Generic House (Demo) · ₹21.90/strip · 24h delivery',
+        'Arogya Gramin Supply Co-op (Demo) · ₹22.20/strip · 48h delivery',
+      ],
+      isPublic: true,
+      ownerId: demoUid,
+    },
+    {
+      id: 'pool_pan_d',
+      medicineName: 'Pan-D Capsule PR',
+      composition: 'Pantoprazole + Domperidone',
+      strength: '40mg / 30mg',
+      participatingCount: 5,
+      thresholdCount: 5,
+      totalAggregatedQty: 600,
+      status: 'rfq_open',
+      baselineUnitPrice: 149.0,
+      bestQuotePrice: 136.5,
+      bestSupplierName: 'Bharati Micro Distributors (Demo)',
+      quotesSummary: [],
+      isPublic: true,
+      ownerId: demoUid,
+    },
+    {
+      id: 'pool_telma_40',
+      medicineName: 'Telma 40 Tablet',
+      composition: 'Telmisartan IP',
+      strength: '40 mg',
+      participatingCount: 3,
+      thresholdCount: 5,
+      totalAggregatedQty: 0,
+      status: 'collecting',
+      baselineUnitPrice: 142.0,
+      bestQuotePrice: 142.0,
+      bestSupplierName: 'Waiting for 5 pharmacies',
+      quotesSummary: [],
+      isPublic: true,
+      ownerId: demoUid,
+    },
+  ];
+
+  const poolRequests: PoolRequest[] = [
+    {
+      id: 'pr_1',
+      pharmacyId: demoUid,
+      ownerId: demoUid,
+      poolId: 'pool_dolo_650',
+      medicineName: 'Dolo 650 Tablet',
+      composition: 'Paracetamol IP 650mg',
+      quantity: 120,
+      maxUnitPrice: 23.5,
+      status: 'aggregated_rfq',
+    },
+  ];
+
+  // Nearby demo pharmacies for Find Medicines (with varying freshness!)
+  const publicAvailability: PublicAvailabilityItem[] = [
+    ...medicines
+      .filter((m) => m.patientVisible)
+      .map((m) => ({
+        id: `pub_own_${m.id}`,
+        pharmacyId: demoUid,
+        ownerId: demoUid,
+        storeName: pharmacy.name,
+        locality: 'Indiranagar 12th Main',
+        city: 'Bengaluru',
+        timings: '8:30 AM – 10:30 PM',
+        brandName: m.brandName,
+        composition: m.composition,
+        strength: m.strength,
+        dosageForm: m.dosageForm,
+        mrp: m.mrp,
+        inStock: m.totalQty > 0,
+        alternatives: [],
+        lastVerifiedAt: m.lastVerifiedAt,
+        isPublic: true,
+      })),
+    {
+      id: 'pub_other_1',
+      pharmacyId: 'demo_store_2',
+      ownerId: 'demo_store_2',
+      storeName: 'Sri Lakshmi Medicals (Demo)',
+      locality: 'HAL 2nd Stage',
+      city: 'Bengaluru',
+      timings: '9:00 AM – 10:00 PM',
+      brandName: 'Augmentin 625 Duo',
+      composition: 'Amoxycillin 500mg + Clavulanic Acid 125mg',
+      strength: '625 mg',
+      dosageForm: 'Tablet',
+      mrp: 201.71,
+      inStock: true,
+      alternatives: ['Moxikind-CV 625', 'Clavam 625'],
+      lastVerifiedAt: twoDaysAgoStamp,
+      isPublic: true,
+    },
+    {
+      id: 'pub_other_2',
+      pharmacyId: 'demo_store_3',
+      ownerId: 'demo_store_3',
+      storeName: 'Janata Care Pharmacy (Demo)',
+      locality: 'Domlur 1st Stage',
+      city: 'Bengaluru',
+      timings: '8:00 AM – 11:00 PM',
+      brandName: 'Ascoril LS Syrup',
+      composition: 'Levosalbutamol + Ambroxol + Guaiphenesin',
+      strength: '100 ml',
+      dosageForm: 'Syrup',
+      mrp: 124.0,
+      inStock: true,
+      alternatives: ['Bro-Zedex LS', 'Grilinctus-LS'],
+      lastVerifiedAt: sevenDaysAgoStamp,
+      isPublic: true,
+    },
+  ];
+
+  return {
+    pharmacy,
+    medicines,
+    batches,
+    stockLogs,
+    invoices,
+    rescueCases,
+    supplierOrders,
+    poolRequests,
+    suppliers,
+    pools,
+    publicAvailability,
+  };
+}
