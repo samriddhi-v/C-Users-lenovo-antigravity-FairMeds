@@ -9,6 +9,7 @@ import {
   Sparkles,
   Unlock,
 } from 'lucide-react';
+import { postJson } from '../../lib/apiClient';
 import { CENTRAL_MEDICINE_CATALOGUE, findCatalogueMatches } from '../../lib/catalogue';
 import { rankSuppliersDeterministically } from '../../lib/fairReachRanking';
 import { getText } from '../../lib/i18n';
@@ -167,13 +168,16 @@ export const SuppliersOrdersPage: React.FC<SuppliersOrdersPageProps> = ({
     setInterpretingDemand(true);
     setDemandError(null);
     try {
-      const resp = await fetch('/api/ai/interpret-pool-demand', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || 'Could not interpret demand.');
+      const data = await postJson<{
+        medicineName?: string;
+        strength?: string;
+        dosageForm?: string;
+        packSize?: string;
+        quantity?: number;
+        requiredByDate?: string;
+        needsClarification?: boolean;
+        clarificationPrompt?: string;
+      }>('/api/ai/interpret-pool-demand', { text });
 
       if (data.needsClarification) {
         setDemandError(data.clarificationPrompt || 'Please specify medicine name and quantity.');
@@ -342,7 +346,7 @@ export const SuppliersOrdersPage: React.FC<SuppliersOrdersPageProps> = ({
                       className="border border-[#DDD5C7] rounded-lg p-3.5 text-xs space-y-2"
                       style={{
                         background:
-                          'linear-gradient(155deg, #F3EDE2 0%, rgba(167,181,160,0.18) 100%)',
+                          'linear-gradient(155deg, var(--fm-bg) 0%, rgba(167,181,160,0.18) 100%)',
                       }}
                     >
                       <div className="flex items-center justify-between gap-2">

@@ -33,9 +33,11 @@ import {
   type SettingsCategory,
   type StaffMember,
   type StaffRoleId,
+  type ThemeMode,
   type VerificationStatus,
 } from '../../types/account';
 import type { Language, PharmacyProfile } from '../../types/fairmeds';
+import { ThemeSwitcher } from '../ThemeSwitcher';
 
 interface AccountUtilitiesModalProps {
   open: boolean;
@@ -45,6 +47,8 @@ interface AccountUtilitiesModalProps {
   pharmacy: PharmacyProfile;
   ext: ExtendedAccountState;
   notifications: NotificationItem[];
+  themeMode: ThemeMode;
+  onChangeTheme: (next: ThemeMode) => void;
   onClose: () => void;
   onChangeLang: (next: Language) => void;
   onUpdatePharmacy: (patch: Partial<PharmacyProfile>) => Promise<void>;
@@ -108,6 +112,8 @@ export const AccountUtilitiesModal: React.FC<AccountUtilitiesModalProps> = ({
   pharmacy,
   ext,
   notifications,
+  themeMode,
+  onChangeTheme,
   onClose,
   onChangeLang,
   onUpdatePharmacy,
@@ -1876,6 +1882,20 @@ export const AccountUtilitiesModal: React.FC<AccountUtilitiesModalProps> = ({
 
                 {settingsCat === 'accessibility' && (
                   <div className="space-y-3 text-xs">
+                    <div className="p-4 rounded-lg border border-[#DDD5C7] bg-[#FFFCF6] flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="font-semibold text-[#30342F]">
+                          {isHi ? 'रंग थीम (Theme)' : 'Appearance Theme'}
+                        </p>
+                        <p className="text-[#5A6056]">
+                          {isHi
+                            ? 'लाइट, डार्क या डिवाइस सिस्टम के अनुसार चुनें'
+                            : 'Choose Light, Dark, or follow your device System setting'}
+                        </p>
+                      </div>
+                      <ThemeSwitcher themeMode={themeMode} onChange={onChangeTheme} lang={lang} />
+                    </div>
+
                     <div className="p-4 rounded-lg border border-[#DDD5C7] bg-[#FFFCF6] flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5">
                         <Languages className="w-4 h-4 text-[#315B4B]" />

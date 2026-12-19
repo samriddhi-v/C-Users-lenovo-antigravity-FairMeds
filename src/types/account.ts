@@ -1,6 +1,8 @@
 import type { StockMgmtAction } from '../components/pages/HomePage';
 import type { Language, WorkspaceSection } from './fairmeds';
 
+export type ThemeMode = 'light' | 'dark' | 'system';
+
 export type AccountModalSection =
   | 'registration'
   | 'profile'
@@ -90,6 +92,7 @@ export interface ExtendedAccountState {
   readNotificationIds: string[];
   largeTextMode: boolean;
   reduceMotionMode: boolean;
+  themeMode?: ThemeMode;
 }
 
 export const STAFF_ROLE_INFO: Record<

@@ -10,6 +10,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { postJson } from '../../lib/apiClient';
 import { findCatalogueMatches } from '../../lib/catalogue';
 import { daysUntil } from '../../lib/demoStore';
 import { getText } from '../../lib/i18n';
@@ -152,17 +153,13 @@ export const MyStockPage: React.FC<MyStockPageProps> = ({
     setVoiceError(null);
     // Use structured extraction so "Dolo 650 ka stock dikhao" extracts "Dolo 650" cleanly
     try {
-      const resp = await fetch('/api/ai/voice-stock', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ transcript, languageHint: lang }),
+      const data = await postJson<{ brandName?: string }>('/api/ai/voice-stock', {
+        transcript,
+        languageHint: lang,
       });
-      if (resp.ok) {
-        const data = await resp.json();
-        if (data.brandName && typeof data.brandName === 'string') {
-          setSearch(data.brandName);
-          return;
-        }
+      if (data.brandName && typeof data.brandName === 'string') {
+        setSearch(data.brandName);
+        return;
       }
     } catch {
       // Fallback gracefully to direct transcript search filter
@@ -192,19 +189,23 @@ export const MyStockPage: React.FC<MyStockPageProps> = ({
     setSelectedCatalogue(null);
 
     try {
-      const resp = await fetch('/api/ai/identify-medicine', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fileBase64: idBase64,
-          mimeType: idMime,
-          queryText: idQuery.trim() || undefined,
-        }),
+      const data = await postJson<{
+        brandName?: string;
+        genericComposition?: string;
+        strength?: string;
+        dosageForm?: string;
+        packSize?: string;
+        manufacturer?: string;
+        batchNumber?: string;
+        expiryDate?: string;
+        mrp?: number;
+        uncertainFields?: string[];
+        authenticityNotice?: string;
+      }>('/api/ai/identify-medicine', {
+        fileBase64: idBase64,
+        mimeType: idMime,
+        queryText: idQuery.trim() || undefined,
       });
-      const data = await resp.json();
-      if (!resp.ok) {
-        throw new Error(data.error || 'Could not identify medicine.');
-      }
 
       const matchQuery = [data.brandName, data.genericComposition, idQuery].filter(Boolean).join(' ');
       const catalogueMatches = findCatalogueMatches(matchQuery);

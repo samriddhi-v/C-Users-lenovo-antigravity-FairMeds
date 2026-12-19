@@ -83,7 +83,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         className="relative overflow-hidden rounded-2xl border border-[#DDD5C7] shadow-[0_4px_20px_-8px_rgba(36,69,54,0.12)] p-6 sm:p-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4"
         style={{
           background:
-            'linear-gradient(135deg, #FFFCF6 0%, #F3EDE2 54%, rgba(167,181,160,0.42) 100%)',
+            'linear-gradient(135deg, var(--fm-surface) 0%, var(--fm-bg) 54%, rgba(167,181,160,0.28) 100%)',
         }}
       >
         <div className="relative z-10 max-w-xl">

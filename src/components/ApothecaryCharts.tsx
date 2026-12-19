@@ -47,15 +47,16 @@ export const StockHealthDonutChart: React.FC<{
             return el;
           })}
         </g>
-        <text
-          x="60"
-          y="57"
-          textAnchor="middle"
-          fontSize="18"
-          fontWeight="700"
-          fontFamily="Plus Jakarta Sans, sans-serif"
-          fill="#244536"
-        >
+      {/* SVG chart backgrounds & labels using CSS theme tokens */}
+      <text
+        x="60"
+        y="57"
+        textAnchor="middle"
+        fontSize="18"
+        fontWeight="700"
+        fontFamily="Plus Jakarta Sans, sans-serif"
+        fill="var(--fm-heading)"
+      >
           {healthyCount + lowCount + outCount}
         </text>
         <text
@@ -64,7 +65,7 @@ export const StockHealthDonutChart: React.FC<{
           textAnchor="middle"
           fontSize="9"
           fontWeight="500"
-          fill="#5A6056"
+          fill="var(--fm-muted)"
         >
           SKUs
         </text>
@@ -113,7 +114,7 @@ export const StockMovementBarChart: React.FC<{
   return (
     <svg
       viewBox="0 0 380 175"
-      className="w-full h-44 bg-[#F7F2E8] border border-[#DDD5C7] rounded-xl"
+      className="w-full h-44 bg-[var(--fm-surface-alt)] border border-[var(--fm-border)] rounded-xl"
       role="img"
       aria-label="Stock movement comparison chart"
     >
@@ -189,7 +190,7 @@ export const StockMovementBarChart: React.FC<{
               textAnchor="middle"
               fontSize="11.5"
               fontFamily="JetBrains Mono, monospace"
-              fill="#244536"
+              fill="var(--fm-text)"
               fontWeight="700"
             >
               {bar.value}
@@ -200,7 +201,7 @@ export const StockMovementBarChart: React.FC<{
               textAnchor="middle"
               fontSize="10.5"
               fontWeight="600"
-              fill="#5A6056"
+              fill="var(--fm-muted)"
             >
               {bar.label}
             </text>
@@ -259,7 +260,7 @@ export const ExpiryRescueTrendChart: React.FC<{
   return (
     <svg
       viewBox={`0 0 ${w} ${h}`}
-      className="w-full h-28 bg-[#FFFCF6]/75 border border-[#A7B5A0]/60 rounded-xl"
+      className="w-full h-28 bg-[var(--fm-surface)] border border-[#A7B5A0]/60 rounded-xl"
       role="img"
       aria-label="Cumulative expiry rescue savings trend"
     >

@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Loader2, Mic, Square } from 'lucide-react';
+import { postJson } from '../lib/apiClient';
 
 interface VoiceCaptureButtonProps {
   label?: string;
@@ -77,14 +78,12 @@ export const VoiceCaptureButton: React.FC<VoiceCaptureButtonProps> = ({
             r.readAsDataURL(blob);
           });
 
-          const resp = await fetch('/api/ai/transcribe-audio', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ audioBase64: base64, mimeType }),
+          const data = await postJson<{ transcript?: string }>('/api/ai/transcribe-audio', {
+            audioBase64: base64,
+            mimeType,
           });
-          const data = await resp.json();
-          if (!resp.ok || !data.transcript) {
-            throw new Error(data.error || 'Could not transcribe voice recording.');
+          if (!data.transcript) {
+            throw new Error('Could not transcribe voice recording.');
           }
           onTranscript(data.transcript);
         } catch (err) {

@@ -93,7 +93,26 @@ export function useUnifiedStore() {
     }
   }, [demoState, user]);
 
-  // Seed & subscribe to Firestore when signed in
+  // Public availability subscription (readable without sign-in per firestore.rules)
+  const [publicCloudLoaded, setPublicCloudLoaded] = useState(false);
+
+  useEffect(() => {
+    const unsub = onSnapshot(
+      query(collection(db, 'publicAvailability'), where('isPublic', '==', true), limit(120)),
+      (snap) => {
+        setCloudPublicAvail(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PublicAvailabilityItem, 'id'>) }))
+        );
+        setPublicCloudLoaded(true);
+      },
+      () => {
+        setPublicCloudLoaded(true);
+      }
+    );
+    return () => unsub();
+  }, []);
+
+  // Seed & subscribe to Pharmacy private data when signed in
   useEffect(() => {
     if (!authReady || !user) return;
     const uid = user.uid;
@@ -189,16 +208,6 @@ export function useUnifiedStore() {
           (err) => handleFirestoreError(err, OperationType.LIST, 'procurementPools')
         )
       );
-      unsubs.push(
-        onSnapshot(
-          query(collection(db, 'publicAvailability'), where('isPublic', '==', true), limit(80)),
-          (snap) =>
-            setCloudPublicAvail(
-              snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PublicAvailabilityItem, 'id'>) }))
-            ),
-          (err) => handleFirestoreError(err, OperationType.LIST, 'publicAvailability')
-        )
-      );
     };
 
     startSubscriptions();
@@ -221,6 +230,7 @@ export function useUnifiedStore() {
   const suppliers = isCloud ? cloudSuppliers : demoState.suppliers;
   const pools = isCloud ? cloudPools : demoState.pools;
   const publicAvailability = isCloud ? cloudPublicAvail : demoState.publicAvailability;
+  const verifiedPublicListings = cloudPublicAvail;
 
   const performerName = user?.displayName || 'Pharmacist';
 
@@ -325,6 +335,7 @@ export function useUnifiedStore() {
               locality: prev.pharmacy.address,
               city: prev.pharmacy.city,
               timings: '8:30 AM – 10:30 PM',
+              contactPhone: prev.pharmacy.phone,
               brandName: input.brandName.trim(),
               composition: input.composition.trim() || 'Standard formulation',
               strength: input.strength.trim() || 'Regular',
@@ -637,6 +648,16 @@ export function useUnifiedStore() {
         updatedAt: serverTimestamp(),
       });
 
+      const pubDocId = `${uid.slice(0, 12)}_${input.medicineId}`;
+      if (cloudPublicAvail.some((p) => p.id === pubDocId)) {
+        bw.update(doc(db, 'publicAvailability', pubDocId), {
+          inStock: nextTotal > 0,
+          mrp: input.newMrp,
+          lastVerifiedAt: stamp,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
       bw.set(doc(collection(db, `pharmacies/${uid}/stockLogs`)), {
         pharmacyId: uid,
         ownerId: uid,
@@ -651,7 +672,7 @@ export function useUnifiedStore() {
       });
       await bw.commit();
     },
-    [batches, cloudBatches, performerName, user]
+    [batches, cloudBatches, cloudPublicAvail, performerName, user]
   );
 
   const verifyAvailabilityToday = useCallback(
@@ -1006,6 +1027,8 @@ export function useUnifiedStore() {
     suppliers,
     pools,
     publicAvailability,
+    verifiedPublicListings,
+    publicCloudLoaded,
     addNewStock,
     approveInvoiceItems,
     approvePendingInvoice,

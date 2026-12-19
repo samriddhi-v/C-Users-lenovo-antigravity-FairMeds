@@ -11,6 +11,7 @@ import {
   SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
+import { postJson } from '../../lib/apiClient';
 import {
   CENTRAL_MEDICINE_CATALOGUE,
   findCatalogueMatches,
@@ -304,16 +305,10 @@ export const StockManagementPage: React.FC<StockManagementPageProps> = ({
     setVoiceStockCheckReply(null);
 
     try {
-      const resp = await fetch('/api/ai/voice-stock', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ transcript: clean, languageHint: lang }),
+      const parsed = await postJson<VoiceStockInterpretation>('/api/ai/voice-stock', {
+        transcript: clean,
+        languageHint: lang,
       });
-      const data = await resp.json();
-      if (!resp.ok) {
-        throw new Error(data.error || 'Could not interpret voice command.');
-      }
-      const parsed = data as VoiceStockInterpretation;
       setVoiceResult(parsed);
 
       if (parsed.intent === 'check_stock' && !parsed.needsClarification) {
@@ -457,26 +452,18 @@ export const StockManagementPage: React.FC<StockManagementPageProps> = ({
     setExtractNotice(null);
     setExtractError(null);
     try {
-      const resp = await fetch('/api/ai/extract-invoice', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fileBase64: invBase64,
-          mimeType: invMime,
-          textContent: invText || undefined,
-          filename: invFileName || 'invoice',
-        }),
+      const data = await postJson<ExtractedInvoicePayload>('/api/ai/extract-invoice', {
+        fileBase64: invBase64,
+        mimeType: invMime,
+        textContent: invText || undefined,
+        filename: invFileName || 'invoice',
       });
-      const data = await resp.json();
-      if (!resp.ok) {
-        throw new Error(data.error || 'Invoice extraction failed.');
-      }
       if (!Array.isArray(data.items) || data.items.length === 0) {
         throw new Error(
           'No medicine line items could be read clearly from this file. Please upload a clearer image, paste CSV text, or load the demonstration sample.'
         );
       }
-      setDraftInvoice(data as ExtractedInvoicePayload);
+      setDraftInvoice(data);
     } catch (err) {
       setExtractError(
         err instanceof Error
@@ -1026,7 +1013,7 @@ export const StockManagementPage: React.FC<StockManagementPageProps> = ({
                 className="border-2 border-dashed border-[#A7B5A0] hover:border-[#315B4B] rounded-2xl p-6 flex flex-col items-center justify-center text-center cursor-pointer transition-all hover:shadow-sm"
                 style={{
                   background:
-                    'linear-gradient(155deg, #FFFCF6 0%, #F3EDE2 65%, rgba(167,181,160,0.26) 100%)',
+                    'linear-gradient(155deg, var(--fm-surface) 0%, var(--fm-bg) 65%, rgba(167,181,160,0.22) 100%)',
                 }}
               >
                 <UploadMotifIllustration variant="invoice" />

@@ -139,6 +139,7 @@ export interface PublicAvailabilityItem {
   locality: string;
   city: string;
   timings: string;
+  contactPhone?: string;
   brandName: string;
   composition: string;
   strength: string;

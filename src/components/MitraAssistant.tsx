@@ -10,6 +10,7 @@ import {
   Send,
   X,
 } from 'lucide-react';
+import { postJson } from '../lib/apiClient';
 import { daysUntil } from '../lib/demoStore';
 import { rankSuppliersDeterministically } from '../lib/fairReachRanking';
 import type {
@@ -28,7 +29,8 @@ import { VoiceCaptureButton } from './VoiceCaptureButton';
 
 interface MitraAssistantProps {
   lang: Language;
-  currentSection: WorkspaceSection;
+  userRole?: 'pharmacist' | 'clinic';
+  currentSection: string;
   selectedContext?: { medicineName?: string; batchNumber?: string };
   reduceMotion?: boolean;
   medicines: MedicineItem[];
@@ -37,6 +39,13 @@ interface MitraAssistantProps {
   rescueCases: RescueCase[];
   suppliers: SupplierProfile[];
   supplierOrders: SupplierOrder[];
+  clinicRequirements?: Array<{
+    medicineName: string;
+    quantity: number;
+    urgency: string;
+    status: string;
+  }>;
+  workspaceName?: string;
   onExecuteDraftAction: (action: AssistantDraftAction) => void;
 }
 
@@ -47,7 +56,7 @@ interface ChatTurn {
   draftAction?: AssistantDraftAction | null;
 }
 
-const SECTION_SUGGESTIONS: Record<WorkspaceSection, { en: string[]; hi: string[] }> = {
+const SECTION_SUGGESTIONS: Record<string, { en: string[]; hi: string[] }> = {
   home: {
     en: [
       'What needs my attention today?',
@@ -61,6 +70,26 @@ const SECTION_SUGGESTIONS: Record<WorkspaceSection, { en: string[]; hi: string[]
       'नया स्टॉक जोड़ें।',
       'बिल स्कैन करें।',
     ],
+  },
+  overview: {
+    en: [
+      'Which clinic items are low or expiring?',
+      'Show open medicine requirements.',
+      'Compare reliable suppliers.',
+    ],
+    hi: [
+      'क्लिनिक में कौन-सी दवाइयाँ कम या एक्सपायर होने वाली हैं?',
+      'लंबित दवा आवश्यकताएँ दिखाएँ।',
+      'विश्वसनीय सप्लायर्स की तुलना करें।',
+    ],
+  },
+  formulary: {
+    en: ['Check near-expiry clinic batches.', 'Show low formulary items.'],
+    hi: ['नजदीकी एक्सपायरी बैच दिखाएँ।', 'कम स्टॉक वाली फॉर्मूलरी दवाइयाँ दिखाएँ।'],
+  },
+  requirements: {
+    en: ['Summarize open clinic requirements.', 'Which supplier fits best?'],
+    hi: ['लंबित दवा आवश्यकताओं का सारांश दें।', 'कौन-सा सप्लायर सबसे उपयुक्त है?'],
   },
   my_stock: {
     en: ['Find a medicine.', 'Show low-stock items.', 'Which batches expire soon?'],
@@ -89,6 +118,7 @@ const WELCOME_HI = 'नमस्ते! मैं मित्र हूँ। �
 
 export const MitraAssistant: React.FC<MitraAssistantProps> = ({
   lang,
+  userRole = 'pharmacist',
   currentSection,
   selectedContext,
   reduceMotion = false,
@@ -98,6 +128,8 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
   rescueCases,
   suppliers,
   supplierOrders,
+  clinicRequirements,
+  workspaceName,
   onExecuteDraftAction,
 }) => {
   const [open, setOpen] = useState(false);
@@ -176,6 +208,8 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
     const totalPurchases = invoices.reduce((acc, i) => acc + i.totalAmount, 0);
 
     return {
+      pharmacyName: workspaceName,
+      clinicName: userRole === 'clinic' ? workspaceName : undefined,
       medicines: medicines.map((m) => ({
         id: m.id,
         brandName: m.brandName,
@@ -200,6 +234,7 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
         totalAmount: i.totalAmount,
         status: i.status,
       })),
+      requirements: clinicRequirements,
       rankedSuppliers: rankedSuppliers.map((r) => ({
         name: r.supplier.name,
         confirmedOrdersCount: r.confirmedOrdersCount,
@@ -216,7 +251,7 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
         totalPurchases: Math.round(totalPurchases),
       },
     };
-  }, [medicines, batches, invoices, rescueCases, rankedSuppliers]);
+  }, [medicines, batches, invoices, rescueCases, rankedSuppliers, clinicRequirements, workspaceName, userRole]);
 
   const handleAttachment = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -239,6 +274,11 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
     const currentAttachBase64 = attachBase64;
     const currentAttachMime = attachMime;
 
+    const historySnapshot = messages.slice(-8).map((m) => ({
+      role: m.role,
+      text: m.text,
+    }));
+
     setMessages((prev) => [
       ...prev,
       {
@@ -254,29 +294,31 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
     setLoading(true);
 
     try {
-      const resp = await fetch('/api/ai/assistant', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: q,
-          language: lang,
-          currentSection,
-          selectedContext,
-          userRole: 'pharmacist',
-          fileBase64: currentAttachBase64,
-          mimeType: currentAttachMime,
-          snapshot: liveSnapshot,
-        }),
+      const data = await postJson<{
+        reply?: string;
+        draftAction?: AssistantDraftAction | null;
+      }>('/api/ai/assistant', {
+        message: q,
+        history: historySnapshot,
+        language: lang,
+        currentSection,
+        selectedContext,
+        userRole,
+        fileBase64: currentAttachBase64,
+        mimeType: currentAttachMime,
+        snapshot: liveSnapshot,
       });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || 'Mitra is unavailable');
 
       setMessages((prev) => [
         ...prev,
         {
           role: 'mitra',
-          text: data.reply,
-          draftAction: (data.draftAction as AssistantDraftAction | null) || null,
+          text:
+            data.reply ||
+            (lang === 'hi'
+              ? 'मैंने विवरण जाँच लिए हैं। बताइए आगे क्या मदद करूँ?'
+              : 'I checked your workspace details. How can I help next?'),
+          draftAction: data.draftAction || null,
         },
       ]);
       flashExpression('responding', 2800);
@@ -330,7 +372,7 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
           className="fixed bottom-4 right-4 md:bottom-auto md:right-0 md:top-1/2 md:-translate-y-1/2 z-40 hover:scale-[1.04] text-[#30342F] border border-[#315B4B]/35 px-4 py-2.5 md:px-3 md:py-4 rounded-full md:rounded-r-none md:rounded-l-2xl shadow-[0_10px_28px_-6px_rgba(36,69,54,0.28)] flex md:flex-col items-center gap-2 transition-all group"
           style={{
             background:
-              'linear-gradient(155deg, #FFFCF6 0%, #F3EDE2 52%, rgba(208,177,123,0.26) 100%)',
+              'linear-gradient(155deg, var(--fm-surface) 0%, var(--fm-bg) 52%, rgba(208,177,123,0.22) 100%)',
           }}
         >
           <span className="relative">
@@ -452,7 +494,7 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
             ref={scrollRef}
             className="p-4 space-y-3.5 overflow-y-auto flex-1"
             style={{
-              background: 'linear-gradient(180deg, #F3EDE2 0%, #FAF6EE 100%)',
+              background: 'linear-gradient(180deg, var(--fm-bg) 0%, var(--fm-surface) 100%)',
             }}
           >
             {messages.map((m, idx) => (

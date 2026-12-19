@@ -10,6 +10,7 @@ import {
   ShieldAlert,
   Store,
 } from 'lucide-react';
+import { postJson } from '../../lib/apiClient';
 import { CENTRAL_MEDICINE_CATALOGUE, findCatalogueMatches } from '../../lib/catalogue';
 import { getVerificationFreshness } from '../../lib/demoStore';
 import { getText } from '../../lib/i18n';
@@ -110,18 +111,18 @@ export const FindMedicinesPage: React.FC<FindMedicinesPageProps> = ({
     setRxUncertainItems([]);
 
     try {
-      const resp = await fetch('/api/ai/scan-prescription', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fileBase64: rxBase64,
-          mimeType: rxMime,
-          textContent: textInput || undefined,
-        }),
+      const data = await postJson<{
+        detectedTextSummary?: string;
+        extractedMedicines?: ScannedMedicineEntry[];
+        uncertainItems?: UncertainRxEntry[];
+        pharmacistReviewNote?: string;
+      }>('/api/ai/scan-prescription', {
+        fileBase64: rxBase64,
+        mimeType: rxMime,
+        textContent: textInput || undefined,
       });
-      const data = await resp.json();
-      if (!resp.ok || !Array.isArray(data.extractedMedicines)) {
-        throw new Error(data.error || 'Could not extract readable items from prescription.');
+      if (!Array.isArray(data.extractedMedicines)) {
+        throw new Error('Could not extract readable items from prescription.');
       }
 
       const items = data.extractedMedicines as ScannedMedicineEntry[];
@@ -188,7 +189,7 @@ export const FindMedicinesPage: React.FC<FindMedicinesPageProps> = ({
             className="fm-card rounded-2xl p-5 sm:p-6 space-y-4"
             style={{
               background:
-                'linear-gradient(150deg, #FFFCF6 0%, #F3EDE2 65%, rgba(167,181,160,0.26) 100%)',
+                'linear-gradient(150deg, var(--fm-surface) 0%, var(--fm-bg) 65%, rgba(167,181,160,0.22) 100%)',
             }}
           >
             <div className="flex items-center gap-4">
