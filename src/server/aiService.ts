@@ -1,4 +1,10 @@
-import { GoogleGenAI, type Content, type FunctionDeclaration } from "@google/genai";
+import {
+  GoogleGenAI,
+  type Content,
+  type FunctionCall,
+  type FunctionDeclaration,
+  type GenerateContentResponse,
+} from "@google/genai";
 
 export type AiActionName =
   | "identify-medicine"
@@ -59,6 +65,27 @@ function parseJsonResponse<T>(rawText: string | undefined, fallback: T): T {
   }
 }
 
+function extractTextParts(response: GenerateContentResponse): string {
+  const parts = response.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts)) return "";
+  return parts
+    .filter((p) => p && typeof p.text === "string" && !p.thought)
+    .map((p) => p.text as string)
+    .join("")
+    .trim();
+}
+
+function extractFunctionCalls(response: GenerateContentResponse): FunctionCall[] {
+  if (Array.isArray(response.functionCalls) && response.functionCalls.length > 0) {
+    return response.functionCalls;
+  }
+  const parts = response.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts)) return [];
+  return parts
+    .filter((p) => p && p.functionCall && typeof p.functionCall === "object")
+    .map((p) => p.functionCall as FunctionCall);
+}
+
 async function generateWithFallback(
   ai: GoogleGenAI,
   params: Parameters<GoogleGenAI["models"]["generateContent"]>[0],
@@ -76,7 +103,7 @@ async function generateWithFallback(
         model: modelName,
         config: {
           ...params.config,
-          abortSignal: AbortSignal.timeout(12000),
+          abortSignal: AbortSignal.timeout(15000),
         },
       });
       return { response, modelUsed: modelName };
@@ -87,6 +114,8 @@ async function generateWithFallback(
         msg.includes("not found") ||
         msg.includes("404") ||
         msg.includes("NOT_FOUND") ||
+        msg.includes("429") ||
+        msg.includes("RESOURCE_EXHAUSTED") ||
         msg.includes("503") ||
         msg.includes("UNAVAILABLE") ||
         msg.includes("high demand") ||
@@ -166,7 +195,7 @@ Rules:
     },
   });
 
-  const parsed = parseJsonResponse(response.text, {
+  const parsed = parseJsonResponse(extractTextParts(response), {
     brandName: "",
     genericComposition: "",
     strength: "",
@@ -268,7 +297,7 @@ Filename: ${filename || "uploaded-invoice"}`;
     },
   });
 
-  const parsed = parseJsonResponse(response.text, {
+  const parsed = parseJsonResponse(extractTextParts(response), {
     invoiceNumber: "",
     supplierName: "",
     invoiceDate: "",
@@ -305,7 +334,7 @@ async function handleTranscribeAudio(body: Record<string, unknown>): Promise<AiH
     ],
   });
 
-  const transcript = (response.text || "").trim();
+  const transcript = extractTextParts(response);
   if (!transcript) {
     return {
       status: 422,
@@ -378,7 +407,10 @@ Rules:
     },
   });
 
-  const parsed = parseJsonResponse<Record<string, unknown> | null>(response.text, null);
+  const parsed = parseJsonResponse<Record<string, unknown> | null>(
+    extractTextParts(response),
+    null
+  );
   if (!parsed) {
     return { status: 502, body: { error: "Could not interpret voice command." } };
   }
@@ -455,7 +487,7 @@ STRICT SAFEGUARDS:
     },
   });
 
-  const parsed = parseJsonResponse(response.text, {
+  const parsed = parseJsonResponse(extractTextParts(response), {
     detectedTextSummary: "",
     extractedMedicines: [],
     uncertainItems: [],
@@ -499,7 +531,10 @@ Extract medicine name, composition if known, strength, dosageForm, packSize, num
     },
   });
 
-  const parsed = parseJsonResponse<Record<string, unknown> | null>(response.text, null);
+  const parsed = parseJsonResponse<Record<string, unknown> | null>(
+    extractTextParts(response),
+    null
+  );
   if (!parsed) {
     return { status: 502, body: { error: "Could not interpret pool demand." } };
   }
@@ -693,7 +728,14 @@ User Request: "${(message || "Please review this uploaded image/document.").trim
 
   let draftAction: Record<string, unknown> | null = null;
 
-  const executeTool = (name: string, args: Record<string, unknown>) => {
+  const executeTool = (name: string, rawArgs: unknown): Record<string, unknown> => {
+    if (!name || typeof name !== "string") {
+      return { error: "Malformed function call: missing tool name." };
+    }
+    if (rawArgs !== undefined && (typeof rawArgs !== "object" || rawArgs === null || Array.isArray(rawArgs))) {
+      return { error: `Malformed arguments for tool "${name}". Expected a JSON object.` };
+    }
+    const args = (rawArgs as Record<string, unknown>) || {};
     const meds = snapshot?.medicines || [];
     const batches = snapshot?.batches || [];
     const invoices = snapshot?.invoices || [];
@@ -785,6 +827,8 @@ User Request: "${(message || "Please review this uploaded image/document.").trim
             quantity: typeof args.quantity === "number" ? args.quantity : 10,
           },
         };
+      } else {
+        return { error: `Unsupported actionType "${actionType}".` };
       }
       return { prepared: true, requiresHumanConfirmation: true, draftAction };
     }
@@ -792,62 +836,103 @@ User Request: "${(message || "Please review this uploaded image/document.").trim
     return { error: `Unknown tool: ${name}` };
   };
 
-  const { response: resp1, modelUsed } = await generateWithFallback(ai, {
-    model: DEFAULT_MODEL,
-    contents,
-    config: {
-      systemInstruction,
-      tools: [{ functionDeclarations }],
-    },
-  });
+  const MAX_TOOL_ITERATIONS = 4;
+  const loopContents: Content[] = [...contents];
+  let activeModel: string = DEFAULT_MODEL;
+  let replyText = "";
+  let toolIterations = 0;
 
-  const calls = resp1.functionCalls || [];
-  let replyText = calls.length === 0 ? resp1.text || "" : "";
-
-  if (calls.length > 0) {
-    const modelContent = resp1.candidates?.[0]?.content;
-    const responseParts = calls.map((call) => {
-      const args =
-        call.args && typeof call.args === "object" ? (call.args as Record<string, unknown>) : {};
-      const output = executeTool(call.name || "", args);
-      return {
-        functionResponse: {
-          name: call.name || "",
-          response: { output },
-        },
-      };
-    });
-
-    const followUpContents: Content[] = [
-      ...contents,
-      ...(modelContent ? [modelContent] : []),
-      { role: "user", parts: responseParts },
-    ];
-
-    const { response: resp2 } = await generateWithFallback(
+  while (toolIterations < MAX_TOOL_ITERATIONS) {
+    const { response, modelUsed } = await generateWithFallback(
       ai,
       {
-        model: modelUsed,
-        contents: followUpContents,
+        model: activeModel,
+        contents: loopContents,
         config: {
           systemInstruction,
           tools: [{ functionDeclarations }],
         },
       },
-      [modelUsed]
+      toolIterations === 0 ? undefined : [activeModel, ...FALLBACK_MODELS]
     );
-    replyText = resp2.text || replyText;
+    activeModel = modelUsed;
+
+    const calls = extractFunctionCalls(response);
+    const textChunk = extractTextParts(response);
+
+    if (calls.length === 0) {
+      replyText = textChunk;
+      break;
+    }
+
+    const modelContent: Content = response.candidates?.[0]?.content || {
+      role: "model",
+      parts: calls.map((fc) => ({ functionCall: fc })),
+    };
+
+    const responseParts = calls.map((call) => {
+      const toolName = typeof call.name === "string" ? call.name : "";
+      let output: Record<string, unknown>;
+      try {
+        output = executeTool(toolName, call.args);
+      } catch (toolErr) {
+        output = {
+          error: toolErr instanceof Error ? toolErr.message : "Tool execution failed.",
+        };
+      }
+      return {
+        functionResponse: {
+          ...(call.id ? { id: call.id } : {}),
+          name: toolName || "unknown_tool",
+          response: { output },
+        },
+      };
+    });
+
+    loopContents.push(modelContent);
+    loopContents.push({ role: "user", parts: responseParts });
+    toolIterations += 1;
+
+    if (textChunk) {
+      replyText = textChunk;
+    }
   }
+
+  // If the 4-iteration tool limit was reached while the model was still requesting tools,
+  // run one final synthesis pass without tools so gathered data produces a grounded answer.
+  if (toolIterations >= MAX_TOOL_ITERATIONS && (!replyText.trim() || loopContents.at(-1)?.role === "user")) {
+    const { response: finalResp } = await generateWithFallback(
+      ai,
+      {
+        model: activeModel,
+        contents: loopContents,
+        config: {
+          systemInstruction: `${systemInstruction}\nTool limit reached: do not request more tools. Summarize what you observed from the tool results above concisely and honestly.`,
+        },
+      },
+      [activeModel, ...FALLBACK_MODELS]
+    );
+    const finalText = extractTextParts(finalResp);
+    if (finalText) {
+      replyText = finalText;
+    }
+  }
+
+  const fallbackReply =
+    draftAction
+      ? language === "hi"
+        ? "मैंने आपके रिकॉर्ड देखकर एक ड्राफ़्ट तैयार किया है। कृपया समीक्षा करके पुष्टि करें।"
+        : "I checked your records and prepared a draft action below. Please review and confirm it."
+      : language === "hi"
+      ? "मैंने आपके कार्यस्थान के रिकॉर्ड जाँच लिए, पर पूरा उत्तर तैयार नहीं हो सका। कृपया थोड़ा और स्पष्ट प्रश्न पूछें।"
+      : "I checked your workspace records, though I could not complete a full summary. Please try rephrasing your question.";
 
   return {
     status: 200,
     body: {
-      reply:
-        replyText.trim() ||
-        (language === "hi"
-          ? "नमस्ते! मैंने आपके रिकॉर्ड देख लिए हैं। बताइए आगे क्या जाँचना है?"
-          : "Namaste! I checked your workspace records. Let me know what you would like to review next."),
+      reply: replyText.trim() || fallbackReply,
       draftAction,
+      toolRoundsUsed: toolIterations,
     },
   };
 }
@@ -879,16 +964,23 @@ export async function handleAiAction(
   } catch (error) {
     console.error(`AI action "${action}" error:`, error);
     let message = error instanceof Error ? error.message : "AI service is temporarily unavailable.";
+    let status = 500;
     if (message.trim().startsWith("{")) {
       try {
-        const parsed = JSON.parse(message) as { error?: { message?: string } };
+        const parsed = JSON.parse(message) as { error?: { code?: number; message?: string } };
+        if (typeof parsed?.error?.code === "number" && parsed.error.code >= 400 && parsed.error.code < 600) {
+          status = parsed.error.code;
+        }
         if (parsed?.error?.message) {
           message = parsed.error.message;
         }
       } catch {
         // keep original message
       }
+    } else if (message.includes("TimeoutError") || message.includes("aborted")) {
+      status = 504;
+      message = "AI request timed out. Please try again.";
     }
-    return { status: 500, body: { error: message } };
+    return { status, body: { error: message } };
   }
 }
