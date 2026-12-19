@@ -531,10 +531,10 @@ export const MyStockPage: React.FC<MyStockPageProps> = ({
       <div className="fm-card rounded-2xl overflow-hidden">
         <div className="hidden md:grid grid-cols-12 gap-3 px-5 py-3 bg-[#EAE3D7] border-b border-[#DDD5C7] text-xs font-medium text-[#5A6056]">
           <div className="col-span-4">{lang === 'hi' ? 'दवा व साल्ट' : 'Medicine & Composition'}</div>
-          <div className="col-span-2 text-right">{lang === 'hi' ? 'कुल मात्रा' : 'Quantity'}</div>
+          <div className="col-span-1 text-right">{lang === 'hi' ? 'मात्रा' : 'Qty'}</div>
           <div className="col-span-2">{lang === 'hi' ? 'निकटतम एक्सपायरी' : 'Earliest Expiry'}</div>
           <div className="col-span-2 text-right">MRP (₹)</div>
-          <div className="col-span-2 text-right">{lang === 'hi' ? 'स्थिति' : 'Status'}</div>
+          <div className="col-span-3 text-right">{lang === 'hi' ? 'स्थिति' : 'Status'}</div>
         </div>
 
         <div className="divide-y divide-[#EAE3D7]">
@@ -569,7 +569,7 @@ export const MyStockPage: React.FC<MyStockPageProps> = ({
                         {med.composition} · {med.strength} · {med.dosageForm}
                       </p>
                     </div>
-                    <div className="col-span-2 text-right font-mono tabular-nums font-medium text-[#30342F]">
+                    <div className="col-span-1 text-right font-mono tabular-nums font-medium text-[#30342F]">
                       {med.totalQty}
                     </div>
                     <div className="col-span-2 font-mono tabular-nums text-xs text-[#5A6056]">
@@ -578,17 +578,17 @@ export const MyStockPage: React.FC<MyStockPageProps> = ({
                     <div className="col-span-2 text-right font-mono tabular-nums text-[#30342F]">
                       ₹{med.mrp.toFixed(2)}
                     </div>
-                    <div className="col-span-2 flex items-center justify-end gap-2">
+                    <div className="col-span-3 flex items-center justify-end gap-2">
                       <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-medium ${status.cls}`}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[0.6875rem] font-medium whitespace-nowrap ${status.cls}`}
                       >
-                        <span className={`w-1.5 h-1.5 rounded-full ${status.dot}`} />
+                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${status.dot}`} />
                         {status.text}
                       </span>
                       {isOpen ? (
-                        <ChevronUp className="w-4 h-4 text-[#5A6056]" />
+                        <ChevronUp className="w-4 h-4 text-[#5A6056] shrink-0" />
                       ) : (
-                        <ChevronDown className="w-4 h-4 text-[#5A6056]" />
+                        <ChevronDown className="w-4 h-4 text-[#5A6056] shrink-0" />
                       )}
                     </div>
                   </div>
@@ -602,7 +602,7 @@ export const MyStockPage: React.FC<MyStockPageProps> = ({
                         </p>
                       </div>
                       <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-medium shrink-0 ${status.cls}`}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[0.6875rem] font-medium shrink-0 ${status.cls}`}
                       >
                         <span className={`w-1.5 h-1.5 rounded-full ${status.dot}`} />
                         {status.text}

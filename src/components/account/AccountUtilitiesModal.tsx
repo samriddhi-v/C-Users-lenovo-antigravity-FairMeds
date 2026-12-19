@@ -27,6 +27,7 @@ import {
   STAFF_ROLE_INFO,
   type AccountModalSection,
   type ExtendedAccountState,
+  type FontScale,
   type NotificationCategory,
   type NotificationDestination,
   type NotificationItem,
@@ -37,6 +38,7 @@ import {
   type VerificationStatus,
 } from '../../types/account';
 import type { Language, PharmacyProfile } from '../../types/fairmeds';
+import { FontScaleControl } from '../FontScaleControl';
 import { ThemeSwitcher } from '../ThemeSwitcher';
 
 interface AccountUtilitiesModalProps {
@@ -48,7 +50,9 @@ interface AccountUtilitiesModalProps {
   ext: ExtendedAccountState;
   notifications: NotificationItem[];
   themeMode: ThemeMode;
+  fontScale: FontScale;
   onChangeTheme: (next: ThemeMode) => void;
+  onChangeFontScale: (next: FontScale) => void;
   onClose: () => void;
   onChangeLang: (next: Language) => void;
   onUpdatePharmacy: (patch: Partial<PharmacyProfile>) => Promise<void>;
@@ -113,7 +117,9 @@ export const AccountUtilitiesModal: React.FC<AccountUtilitiesModalProps> = ({
   ext,
   notifications,
   themeMode,
+  fontScale,
   onChangeTheme,
+  onChangeFontScale,
   onClose,
   onChangeLang,
   onUpdatePharmacy,
@@ -564,8 +570,8 @@ export const AccountUtilitiesModal: React.FC<AccountUtilitiesModalProps> = ({
                             : 'bg-[#F3EDE2] border-[#DDD5C7] text-[#5A6056]'
                         }`}
                       >
-                        <div className="text-[10px] font-mono">0{stepNum}</div>
-                        <div className="text-[11px] font-semibold truncate">{lbl}</div>
+                        <div className="text-[0.625rem] font-mono">0{stepNum}</div>
+                        <div className="text-[0.6875rem] font-semibold truncate">{lbl}</div>
                       </button>
                     );
                   })}
@@ -752,7 +758,7 @@ export const AccountUtilitiesModal: React.FC<AccountUtilitiesModalProps> = ({
                             <p className="text-xs font-semibold text-[#30342F]">
                               {isHi ? 'लाइसेंस प्रति अपलोड करें (PDF/फोटो)' : 'Upload Drug Licence Copy (PDF / Image)'}
                             </p>
-                            <p className="text-[11px] text-[#5A6056]">
+                            <p className="text-[0.6875rem] text-[#5A6056]">
                               {regForm.licenceFileName || (isHi ? 'कोई फ़ाइल नहीं चुनी गई' : 'No file selected')}
                             </p>
                           </div>
@@ -833,7 +839,7 @@ export const AccountUtilitiesModal: React.FC<AccountUtilitiesModalProps> = ({
                                 <p className="text-xs font-semibold text-[#30342F]">
                                   {isHi ? 'GST प्रमाणपत्र अपलोड करें' : 'Upload GST Certificate (Optional)'}
                                 </p>
-                                <p className="text-[11px] text-[#5A6056]">
+                                <p className="text-[0.6875rem] text-[#5A6056]">
                                   {regForm.gstFileName || (isHi ? 'कोई फ़ाइल नहीं चुनी गई' : 'No file selected')}
                                 </p>
                               </div>
@@ -1532,11 +1538,11 @@ export const AccountUtilitiesModal: React.FC<AccountUtilitiesModalProps> = ({
                       <div>
                         <div className="flex items-center gap-2">
                           <span className="text-sm font-semibold text-[#30342F]">{m.name}</span>
-                          <span className="px-2 py-0.5 rounded bg-[#EAE3D7] text-[11px] font-medium text-[#30342F]">
+                          <span className="px-2 py-0.5 rounded bg-[#EAE3D7] text-[0.6875rem] font-medium text-[#30342F]">
                             {STAFF_ROLE_INFO[m.role][lang].title}
                           </span>
                           {!m.active && (
-                            <span className="px-2 py-0.5 rounded bg-[#B96F58]/15 text-[11px] text-[#854532]">
+                            <span className="px-2 py-0.5 rounded bg-[#B96F58]/15 text-[0.6875rem] text-[#854532]">
                               {isHi ? 'निष्क्रिय' : 'Paused'}
                             </span>
                           )}
@@ -1607,12 +1613,12 @@ export const AccountUtilitiesModal: React.FC<AccountUtilitiesModalProps> = ({
                           className="p-3.5 rounded-lg bg-[#F3EDE2]/70 border border-[#DDD5C7] space-y-1.5"
                         >
                           <p className="text-xs font-semibold text-[#315B4B]">{info.title}</p>
-                          <p className="text-[11px] text-[#5A6056]">{info.summary}</p>
+                          <p className="text-[0.6875rem] text-[#5A6056]">{info.summary}</p>
                           <ul className="space-y-1 pt-1">
                             {info.permissions.map((perm) => (
                               <li
                                 key={perm}
-                                className="text-[11px] text-[#30342F] flex items-start gap-1.5"
+                                className="text-[0.6875rem] text-[#30342F] flex items-start gap-1.5"
                               >
                                 <Check className="w-3 h-3 text-[#315B4B] shrink-0 mt-0.5" />
                                 <span>{perm}</span>
@@ -1745,7 +1751,7 @@ export const AccountUtilitiesModal: React.FC<AccountUtilitiesModalProps> = ({
                       },
                       {
                         id: 'accessibility',
-                        label: isHi ? 'भाषा व सहजता' : 'Language & accessibility',
+                        label: isHi ? 'रूप व सहजता' : 'Appearance & accessibility',
                       },
                       {
                         id: 'security',
@@ -1934,22 +1940,30 @@ export const AccountUtilitiesModal: React.FC<AccountUtilitiesModalProps> = ({
                       </div>
                     </div>
 
-                    <label className="p-4 rounded-lg border border-[#DDD5C7] bg-[#FFFCF6] flex items-center justify-between cursor-pointer">
+                    <div className="p-4 rounded-lg border border-[#DDD5C7] bg-[#FFFCF6] flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <p className="font-semibold text-[#30342F]">
-                          {isHi ? 'बड़े अक्षर (Large Text Mode)' : 'Large Text Mode'}
+                          {isHi ? 'फ़ॉन्ट आकार' : 'Font Size'}
                         </p>
                         <p className="text-[#5A6056]">
-                          {isHi ? 'आसान पठनीयता के लिए अक्षरों का आकार बढ़ाएँ' : 'Slightly larger readable typography across screens'}
+                          {isHi
+                            ? 'सभी कार्यस्थानों, तालिकाओं, फ़ॉर्म और मित्र के लिए अक्षरों का आकार चुनें'
+                            : 'Adjust text scale across all workspaces, tables, forms, modals, and Mitra'}
                         </p>
                       </div>
-                      <input
-                        type="checkbox"
-                        checked={ext.largeTextMode}
-                        onChange={(e) => onUpdateExt({ largeTextMode: e.target.checked })}
-                        className="w-4 h-4 accent-[#315B4B]"
+                      <FontScaleControl
+                        fontScale={fontScale}
+                        onChange={(next) => {
+                          onChangeFontScale(next);
+                          onUpdateExt({
+                            fontScale: next,
+                            largeTextMode: next === 'larger',
+                          });
+                          flashSaved(isHi ? 'फ़ॉन्ट आकार सहेजा गया।' : 'Font size updated.');
+                        }}
+                        lang={lang}
                       />
-                    </label>
+                    </div>
 
                     <label className="p-4 rounded-lg border border-[#DDD5C7] bg-[#FFFCF6] flex items-center justify-between cursor-pointer">
                       <div>

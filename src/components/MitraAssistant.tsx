@@ -394,8 +394,8 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
           aria-label="Mitra AI Companion Panel"
           className={`fixed z-50 bg-[#FFFCF6] border border-[#CFC6B6] shadow-[0_24px_60px_-14px_rgba(24,48,37,0.38)] flex flex-col overflow-hidden transition-all fm-enter
             bottom-0 inset-x-0 rounded-t-2xl ${mobileSheetFull ? 'h-[92vh]' : 'h-[68vh]'}
-            md:inset-x-auto md:right-4 md:top-1/2 md:-translate-y-1/2 md:bottom-auto md:h-[min(700px,86vh)] md:rounded-2xl ${
-              expanded ? 'md:w-[560px]' : 'md:w-[432px]'
+            md:inset-x-auto md:right-4 md:top-1/2 md:-translate-y-1/2 md:bottom-auto md:h-[min(44rem,86vh)] md:max-w-[calc(100vw-2rem)] md:rounded-2xl ${
+              expanded ? 'md:w-[35rem]' : 'md:w-[27rem]'
             }`}
         >
           {/* Mobile Bottom-Sheet Drag/Expand Handle */}
@@ -445,7 +445,7 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
                     {lang === 'hi' ? 'मित्र · आपका साथी' : 'Mitra · FairMeds Companion'}
                   </p>
                   <p className="text-xs text-[#EEF4EC] mt-0.5 truncate">{expressionStatusText}</p>
-                  <span className="inline-flex items-center gap-1.5 text-[11px] text-[#F5DFB0] bg-[#1A3327]/40 border border-[#F5DFB0]/25 px-2 py-0.5 rounded-full mt-1.5">
+                  <span className="inline-flex items-center gap-1.5 text-[0.6875rem] text-[#F5DFB0] bg-[#1A3327]/40 border border-[#F5DFB0]/25 px-2 py-0.5 rounded-full mt-1.5">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#F5DFB0]" />
                     {lang === 'hi'
                       ? 'पुष्टि के बिना कोई बदलाव नहीं'
@@ -513,7 +513,7 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
                     </div>
                   )}
                   <div
-                    className={`px-3.5 py-2.5 rounded-2xl text-[13.5px] leading-relaxed ${
+                    className={`px-3.5 py-2.5 rounded-2xl text-[0.875rem] leading-relaxed ${
                       m.role === 'user'
                         ? 'text-[#FFFCF6] rounded-br-sm shadow-sm'
                         : 'bg-[#FFFCF6] border border-[#DDD5C7] text-[#30342F] rounded-bl-sm shadow-[0_2px_8px_-4px_rgba(36,69,54,0.12)]'
@@ -525,7 +525,7 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
                     }
                   >
                     {m.attachmentName && (
-                      <p className="text-[11px] opacity-85 mb-1 font-mono">
+                      <p className="text-[0.6875rem] opacity-85 mb-1 font-mono">
                         Attachment: {m.attachmentName}
                       </p>
                     )}
@@ -549,7 +549,7 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
                       </span>
                     </p>
                     {m.draftAction.stockDraft?.brandName && (
-                      <p className="text-[#30342F] font-mono text-[11px]">
+                      <p className="text-[#30342F] font-mono text-[0.6875rem]">
                         {m.draftAction.stockDraft.brandName}
                         {m.draftAction.stockDraft.quantity
                           ? ` · Qty ${m.draftAction.stockDraft.quantity}`
@@ -560,7 +560,7 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
                       </p>
                     )}
                     {m.draftAction.poolDraft?.medicineName && (
-                      <p className="text-[#30342F] font-mono text-[11px]">
+                      <p className="text-[#30342F] font-mono text-[0.6875rem]">
                         Pool: {m.draftAction.poolDraft.medicineName} · Qty{' '}
                         {m.draftAction.poolDraft.quantity}
                       </p>
@@ -571,7 +571,7 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
                         flashExpression('success', 2600);
                         onExecuteDraftAction(m.draftAction!);
                       }}
-                      className="min-h-[36px] px-3.5 py-1.5 bg-[#315B4B] hover:bg-[#244536] text-[#FFFCF6] rounded-md text-[11px] font-semibold inline-flex items-center gap-1.5"
+                      className="min-h-[36px] px-3.5 py-1.5 bg-[#315B4B] hover:bg-[#244536] text-[#FFFCF6] rounded-md text-[0.6875rem] font-semibold inline-flex items-center gap-1.5"
                     >
                       <span>
                         {m.draftAction.type === 'navigate'
@@ -606,7 +606,7 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
                 key={opt}
                 type="button"
                 onClick={() => askMitra(opt)}
-                className="text-left text-[11px] font-medium px-2.5 py-1.5 bg-[#FFFCF6] hover:bg-[#A7B5A0]/25 border border-[#CFC6B6] text-[#30342F] rounded transition-colors"
+                className="text-left text-[0.6875rem] font-medium px-2.5 py-1.5 bg-[#FFFCF6] hover:bg-[#A7B5A0]/25 border border-[#CFC6B6] text-[#30342F] rounded transition-colors"
               >
                 {opt}
               </button>
@@ -615,7 +615,7 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
 
           {/* Attachment Preview Chip */}
           {attachName && (
-            <div className="px-3 py-1.5 bg-[#A7B5A0]/25 border-t border-[#A7B5A0] flex items-center justify-between text-[11px] text-[#315B4B] shrink-0">
+            <div className="px-3 py-1.5 bg-[#A7B5A0]/25 border-t border-[#A7B5A0] flex items-center justify-between text-[0.6875rem] text-[#315B4B] shrink-0">
               <span className="truncate">Attached: {attachName}</span>
               <button
                 type="button"

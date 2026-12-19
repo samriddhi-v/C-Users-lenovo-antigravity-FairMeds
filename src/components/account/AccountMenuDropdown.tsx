@@ -94,9 +94,9 @@ export const AccountMenuDropdown: React.FC<AccountMenuDropdownProps> = ({
           <div className="px-4 py-3 bg-[#F3EDE2] border-b border-[#DDD5C7]">
             <p className="text-xs font-semibold text-[#30342F] truncate">{pharmacyName}</p>
             <div className="flex items-center justify-between mt-1">
-              <span className="text-[11px] text-[#5A6056] truncate">{ownerName}</span>
+              <span className="text-[0.6875rem] text-[#5A6056] truncate">{ownerName}</span>
               <span
-                className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${
+                className={`text-[0.625rem] font-medium px-2 py-0.5 rounded-full border ${
                   registrationStatus === 'verified'
                     ? 'bg-[#A7B5A0]/25 border-[#A7B5A0] text-[#315B4B]'
                     : 'bg-[#D0B17B]/20 border-[#D0B17B] text-[#7A5B22]'
@@ -155,7 +155,7 @@ export const AccountMenuDropdown: React.FC<AccountMenuDropdownProps> = ({
                 <span>{txt.menuNotifications}</span>
               </span>
               {unreadCount > 0 && (
-                <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-[#B96F58]/15 text-[#854532]">
+                <span className="text-[0.6875rem] font-mono px-1.5 py-0.5 rounded bg-[#B96F58]/15 text-[#854532]">
                   {unreadCount}
                 </span>
               )}

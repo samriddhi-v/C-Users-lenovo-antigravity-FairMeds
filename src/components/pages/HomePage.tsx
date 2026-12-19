@@ -87,7 +87,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         }}
       >
         <div className="relative z-10 max-w-xl">
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#315B4B] bg-[#FFFCF6]/80 border border-[#DDD5C7] px-2.5 py-0.5 rounded-full">
+          <span className="inline-flex items-center gap-1.5 text-[0.6875rem] font-medium text-[#315B4B] bg-[#FFFCF6]/80 border border-[#DDD5C7] px-2.5 py-0.5 rounded-full">
             <span className="w-1.5 h-1.5 rounded-full bg-[#315B4B]" />
             <span>{todayFormatted}</span>
           </span>
@@ -256,7 +256,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             <p className="text-2xl font-semibold text-[#244536] tabular-nums">
               ₹{Math.round(actualSavedValue).toLocaleString('en-IN')}
             </p>
-            <p className="text-[11px] text-[#315B4B] font-medium flex items-center gap-1">
+            <p className="text-[0.6875rem] text-[#315B4B] font-medium flex items-center gap-1">
               <ShieldCheck className="w-3 h-3" />
               <span>{lang === 'hi' ? 'एक्सपायरी से बचाया मूल्य' : 'Rescued shelf value'}</span>
             </p>

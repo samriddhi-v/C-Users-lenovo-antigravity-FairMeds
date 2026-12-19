@@ -769,14 +769,14 @@ export const StockManagementPage: React.FC<StockManagementPageProps> = ({
               key={key}
               type="button"
               onClick={() => setAction(key)}
-              className={`min-h-[50px] px-3.5 py-2.5 rounded-lg border text-sm font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap ${
+              className={`min-h-[50px] px-3 py-2.5 rounded-lg border text-sm font-medium flex items-center justify-center gap-2 transition-colors text-center leading-tight ${
                 active
                   ? 'bg-[#315B4B] text-white border-[#315B4B]'
                   : 'bg-[#FFFCF6] text-[#30342F] border-[#CFC6B6] hover:bg-[#EAE3D7]'
               }`}
             >
               <Icon className="w-4 h-4 shrink-0" />
-              <span className="truncate">{label}</span>
+              <span>{label}</span>
             </button>
           );
         })}
@@ -1156,13 +1156,13 @@ export const StockManagementPage: React.FC<StockManagementPageProps> = ({
                                   };
                                   setDraftInvoice({ ...draftInvoice, items: next });
                                 }}
-                                className="block text-[11px] text-[#854532] underline"
+                                className="block text-[0.6875rem] text-[#854532] underline"
                               >
                                 Catalogue MRP is ₹{check.catalogueMatch.mrp.toFixed(2)} — apply catalogue match?
                               </button>
                             )}
                             {check.batchConflict && (
-                              <p className="text-[11px] text-[#9E2A2B]">
+                              <p className="text-[0.6875rem] text-[#9E2A2B]">
                                 Batch conflict: {check.batchConflict.batchNumber} already linked to{' '}
                                 {check.batchConflict.brandName} ({check.batchConflict.expiryDate})
                               </p>

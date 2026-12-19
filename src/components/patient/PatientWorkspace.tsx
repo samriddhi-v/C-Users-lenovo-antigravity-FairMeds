@@ -308,7 +308,7 @@ export const PatientWorkspace: React.FC<PatientWorkspaceProps> = ({
             <FairMedsLogoMark className="w-8 h-8" variant="light" />
             <span>FairMeds</span>
           </button>
-          <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-[#FFFCF6]/12 border border-[#FFFCF6]/20 text-[#F5DFB0]">
+          <span className="hidden sm:inline-flex items-center gap-1.5 text-[0.6875rem] font-medium px-2.5 py-0.5 rounded-full bg-[#FFFCF6]/12 border border-[#FFFCF6]/20 text-[#F5DFB0]">
             {hi ? 'मरीज़ खोज पोर्टल' : 'Patient Discovery'}
           </span>
         </div>
@@ -500,7 +500,7 @@ export const PatientWorkspace: React.FC<PatientWorkspaceProps> = ({
           </div>
 
           {imageClearedNotice && (
-            <p className="text-[11px] text-[var(--fm-forest)] bg-[#A7B5A0]/20 border border-[#A7B5A0] px-3 py-1.5 rounded-lg">
+            <p className="text-[0.6875rem] text-[var(--fm-forest)] bg-[#A7B5A0]/20 border border-[#A7B5A0] px-3 py-1.5 rounded-lg">
               {hi
                 ? 'गोपनीयता सूचना: पढ़ने के तुरंत बाद आपका अपलोड किया गया नुस्खा सक्रिय सत्र से हटा दिया गया।'
                 : 'Privacy notice: Your uploaded prescription file was cleared from the active session immediately after reading.'}
@@ -774,7 +774,7 @@ export const PatientWorkspace: React.FC<PatientWorkspaceProps> = ({
                               {item.brandName}
                             </h3>
                             {isUsingSampleData && (
-                              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[var(--fm-surface-alt)] border border-[var(--fm-border)] text-[var(--fm-muted)]">
+                              <span className="text-[0.625rem] font-mono px-2 py-0.5 rounded-full bg-[var(--fm-surface-alt)] border border-[var(--fm-border)] text-[var(--fm-muted)]">
                                 SAMPLE
                               </span>
                             )}
@@ -810,7 +810,7 @@ export const PatientWorkspace: React.FC<PatientWorkspaceProps> = ({
                           <span className={`w-1.5 h-1.5 rounded-full ${badge.dot}`} />
                           <span>{badge.label}</span>
                         </span>
-                        <p className="text-[11px] font-mono text-[var(--fm-muted)] flex items-center gap-1">
+                        <p className="text-[0.6875rem] font-mono text-[var(--fm-muted)] flex items-center gap-1">
                           <Clock className="w-3 h-3" />
                           <span>
                             {hi ? 'अंतिम पुष्टि:' : 'Last verified:'} {item.lastVerifiedAt}
@@ -850,7 +850,7 @@ export const PatientWorkspace: React.FC<PatientWorkspaceProps> = ({
           <div className="fm-card rounded-2xl max-w-md w-full p-6 space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--fm-forest)]">
+                <p className="text-[0.6875rem] font-semibold uppercase tracking-wider text-[var(--fm-forest)]">
                   {hi ? 'उपलब्धता पुष्टि' : 'Confirm Availability'}
                 </p>
                 <h2 className="text-lg font-semibold font-display text-[var(--fm-heading)] mt-0.5">
@@ -920,7 +920,7 @@ export const PatientWorkspace: React.FC<PatientWorkspaceProps> = ({
                   )}
 
                   <div className="space-y-1.5">
-                    <p className="text-[11px] font-medium text-[var(--fm-muted)]">
+                    <p className="text-[0.6875rem] font-medium text-[var(--fm-muted)]">
                       {hi ? 'संदेश टेम्पलेट:' : 'Ready inquiry message:'}
                     </p>
                     <p className="text-xs p-2.5 rounded-lg bg-[var(--fm-bg)] border border-[var(--fm-border)] text-[var(--fm-text)]">

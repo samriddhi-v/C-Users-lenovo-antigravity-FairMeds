@@ -119,7 +119,7 @@ export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
           <h1 className="font-display text-4xl sm:text-5xl text-[var(--fm-deep-forest)] mt-3 leading-[1.15]">
             {hi ? 'आप FairMeds किस रूप में खोलना चाहते हैं?' : 'How would you like to open FairMeds?'}
           </h1>
-          <p className="mt-4 text-[15px] leading-relaxed text-[var(--fm-muted)]">
+          <p className="mt-4 text-[0.9375rem] leading-relaxed text-[var(--fm-muted)]">
             {hi
               ? 'फार्मेसी, मरीज़ और क्लिनिक एक ही देखभाल नेटवर्क का हिस्सा हैं। कार्यस्थान चुनना पहचान की पुष्टि नहीं है।'
               : 'Pharmacy, patient, and clinic belong to the same care network. Choosing a workspace does not verify who you are.'}
@@ -134,7 +134,7 @@ export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
               style={{ animationDelay: reduceMotion ? undefined : `${80 + index * 70}ms` }}
             >
               <div className="rounded-2xl overflow-hidden bg-black/5">{choice.art}</div>
-              <p className="mt-5 text-[11px] font-semibold tracking-[0.14em] uppercase opacity-80">
+              <p className="mt-5 text-[0.6875rem] font-semibold tracking-[0.14em] uppercase opacity-80">
                 {choice.kicker}
               </p>
               <h2 className="font-display text-2xl mt-1">{choice.title}</h2>

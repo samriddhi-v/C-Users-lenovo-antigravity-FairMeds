@@ -307,7 +307,7 @@ export const SuppliersOrdersPage: React.FC<SuppliersOrdersPageProps> = ({
                   <div className="space-y-3">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <span className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold px-2 py-0.5 rounded-full bg-[#EAE3D7] text-[#244536]">
+                        <span className="inline-flex items-center gap-1.5 text-[0.6875rem] font-mono font-semibold px-2 py-0.5 rounded-full bg-[#EAE3D7] text-[#244536]">
                           #{idx + 1} · Score {ranked.deterministicScore.toFixed(1)}
                         </span>
                         <h3 className="text-base font-semibold text-[#244536] mt-1.5">{s.name}</h3>
@@ -361,7 +361,7 @@ export const SuppliersOrdersPage: React.FC<SuppliersOrdersPageProps> = ({
                       </div>
                       <div className="grid grid-cols-2 gap-3 pt-0.5">
                         <div>
-                          <div className="flex justify-between font-mono text-[11px] text-[#30342F] tabular-nums">
+                          <div className="flex justify-between font-mono text-[0.6875rem] text-[#30342F] tabular-nums">
                             <span>On-Time</span>
                             <span>{ranked.smoothedOnTimeRate}%</span>
                           </div>
@@ -373,7 +373,7 @@ export const SuppliersOrdersPage: React.FC<SuppliersOrdersPageProps> = ({
                           </div>
                         </div>
                         <div>
-                          <div className="flex justify-between font-mono text-[11px] text-[#30342F] tabular-nums">
+                          <div className="flex justify-between font-mono text-[0.6875rem] text-[#30342F] tabular-nums">
                             <span>Accuracy</span>
                             <span>{ranked.smoothedCorrectRate}%</span>
                           </div>
@@ -385,7 +385,7 @@ export const SuppliersOrdersPage: React.FC<SuppliersOrdersPageProps> = ({
                           </div>
                         </div>
                       </div>
-                      <p className="text-[11px] text-[#5A6056]">{ranked.explanation}</p>
+                      <p className="text-[0.6875rem] text-[#5A6056]">{ranked.explanation}</p>
                     </div>
 
                     <p className="text-xs text-[#5A6056]">
@@ -505,7 +505,7 @@ export const SuppliersOrdersPage: React.FC<SuppliersOrdersPageProps> = ({
                   <span>Fill</span>
                 </button>
               </div>
-              {demandError && <p className="text-[11px] text-[#9E2A2B]">{demandError}</p>}
+              {demandError && <p className="text-[0.6875rem] text-[#9E2A2B]">{demandError}</p>}
             </div>
 
             {/* Quick Select from My Stock & Repeat Previous */}
@@ -531,7 +531,7 @@ export const SuppliersOrdersPage: React.FC<SuppliersOrdersPageProps> = ({
                           setJoinMaxPrice(match.baselineUnitPrice);
                         }
                       }}
-                      className="px-2.5 py-1 bg-[#D0B17B]/18 border border-[#D0B17B] text-[#6D5020] rounded text-[11px] font-medium"
+                      className="px-2.5 py-1 bg-[#D0B17B]/18 border border-[#D0B17B] text-[#6D5020] rounded text-[0.6875rem] font-medium"
                     >
                       Low: {m.brandName}
                     </button>
@@ -546,7 +546,7 @@ export const SuppliersOrdersPage: React.FC<SuppliersOrdersPageProps> = ({
                       setJoinQty(req.quantity);
                       setJoinMaxPrice(req.maxUnitPrice);
                     }}
-                    className="px-2.5 py-1 bg-[#EAE3D7] border border-[#CFC6B6] text-[#30342F] rounded text-[11px]"
+                    className="px-2.5 py-1 bg-[#EAE3D7] border border-[#CFC6B6] text-[#30342F] rounded text-[0.6875rem]"
                   >
                     Repeat: {req.medicineName} ({req.quantity})
                   </button>
@@ -590,7 +590,7 @@ export const SuppliersOrdersPage: React.FC<SuppliersOrdersPageProps> = ({
                         setDemandForm(cat.dosageForm);
                         setDemandPackSize(cat.packSize);
                       }}
-                      className="px-2 py-1 bg-[#FFFCF6] hover:bg-[#A7B5A0]/20 border border-[#CFC6B6] rounded text-[11px]"
+                      className="px-2 py-1 bg-[#FFFCF6] hover:bg-[#A7B5A0]/20 border border-[#CFC6B6] rounded text-[0.6875rem]"
                     >
                       {cat.brandName} · {cat.packSize}
                     </button>
@@ -728,7 +728,7 @@ export const SuppliersOrdersPage: React.FC<SuppliersOrdersPageProps> = ({
                       </h3>
                       <p className="text-xs text-[#5A6056] mt-0.5">{pool.composition}</p>
                       <span
-                        className={`inline-flex items-center gap-1 text-[11px] font-medium mt-2 px-2.5 py-0.5 rounded-full border ${
+                        className={`inline-flex items-center gap-1 text-[0.6875rem] font-medium mt-2 px-2.5 py-0.5 rounded-full border ${
                           unlocked
                             ? 'bg-[#A7B5A0]/25 border-[#A7B5A0] text-[#315B4B]'
                             : 'bg-[#D0B17B]/20 border-[#D0B17B] text-[#6D5020]'

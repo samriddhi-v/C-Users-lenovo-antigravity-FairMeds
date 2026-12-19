@@ -33,7 +33,7 @@ import {
   type PoolPrefillDraft,
 } from './components/pages/SuppliersOrdersPage';
 import { useAccountUtilities } from './hooks/useAccountUtilities';
-import { useTheme } from './hooks/useTheme';
+import { useFontScale, useTheme } from './hooks/useTheme';
 import { useUnifiedStore } from './hooks/useUnifiedStore';
 import { ThemeSwitcher } from './components/ThemeSwitcher';
 import { loginWithGoogle, logoutUser } from './lib/firebase';
@@ -95,6 +95,8 @@ function WorkspaceShell() {
     pools: store.pools,
     supplierOrders: store.supplierOrders,
   });
+
+  const { fontScale, setFontScale } = useFontScale(account.ext.largeTextMode);
 
   const txt = getText(lang);
 
@@ -182,9 +184,7 @@ function WorkspaceShell() {
   };
 
   const signedInLabel = store.user?.email || store.user?.displayName || null;
-  const shellClass = `${account.ext.largeTextMode ? 'text-[17px]' : ''} ${
-    account.ext.reduceMotionMode ? 'motion-reduce' : ''
-  }`;
+  const shellClass = account.ext.reduceMotionMode ? 'motion-reduce' : '';
 
   if (route.view === 'entry') {
     return (
@@ -300,7 +300,7 @@ function WorkspaceShell() {
             {lang === 'hi' ? 'कार्यस्थान' : 'Workspaces'}
           </button>
 
-          <span className="hidden md:inline-flex items-center gap-1.5 text-[11px] font-medium text-[#E3ECE5] bg-[#173024]/50 border border-[#FFFCF6]/15 px-2.5 py-1 rounded-full mr-1">
+          <span className="hidden md:inline-flex items-center gap-1.5 text-[0.6875rem] font-medium text-[#E3ECE5] bg-[#173024]/50 border border-[#FFFCF6]/15 px-2.5 py-1 rounded-full mr-1">
             <span className="w-1.5 h-1.5 rounded-full bg-[#D0B17B]" />
             {store.isCloud ? txt.cloudBadge : txt.demoBadge}
           </span>
@@ -354,12 +354,12 @@ function WorkspaceShell() {
 
         {/* Strict 6-Item Left Sidebar */}
         <aside
-          className={`fixed lg:static inset-y-0 left-0 z-40 w-[252px] shrink-0 bg-[#FFFCF6] border-r border-[#DDD5C7] flex flex-col transition-transform duration-150 lg:translate-x-0 ${
+          className={`fixed lg:static inset-y-0 left-0 z-40 w-[16rem] shrink-0 bg-[#FFFCF6] border-r border-[#DDD5C7] flex flex-col transition-transform duration-150 lg:translate-x-0 ${
             mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
           }`}
         >
           <div className="px-4 py-4 border-b border-[#EAE3D7] bg-[#F3EDE2]/45">
-            <p className="text-[10px] font-semibold tracking-[0.14em] uppercase text-[var(--fm-forest)]">
+            <p className="text-[0.6875rem] font-semibold tracking-[0.14em] uppercase text-[var(--fm-forest)]">
               {lang === 'hi' ? 'फार्मेसी' : 'Pharmacy'}
             </p>
             <p className="text-xs font-semibold text-[#30342F] truncate mt-1">
@@ -415,7 +415,7 @@ function WorkspaceShell() {
         </aside>
 
         {/* Main Viewport */}
-        <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-10 py-7 pb-24 max-w-[1160px] mx-auto w-full fm-enter" key={section}>
+        <main className="flex-1 min-w-0 px-4 sm:px-6 md:pr-20 lg:pl-10 lg:pr-24 py-7 pb-24 max-w-[1160px] mx-auto w-full fm-enter" key={section}>
           {section === 'home' && (
             <HomePage
               lang={lang}
@@ -520,7 +520,9 @@ function WorkspaceShell() {
         ext={account.ext}
         notifications={account.notifications}
         themeMode={themeMode}
+        fontScale={fontScale}
         onChangeTheme={setThemeMode}
+        onChangeFontScale={setFontScale}
         onClose={() => setAccountModalOpen(false)}
         onChangeLang={handleLanguageChange}
         onUpdatePharmacy={store.updatePharmacyProfile}

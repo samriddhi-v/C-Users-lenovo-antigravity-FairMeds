@@ -243,7 +243,7 @@ export const FindMedicinesPage: React.FC<FindMedicinesPageProps> = ({
             </div>
 
             {imageClearedNotice && (
-              <p className="text-[11px] text-[#315B4B] bg-[#A7B5A0]/22 border border-[#A7B5A0] px-3 py-1.5 rounded">
+              <p className="text-[0.6875rem] text-[#315B4B] bg-[#A7B5A0]/22 border border-[#A7B5A0] px-3 py-1.5 rounded">
                 Privacy notice: Uploaded prescription file was cleared from active session immediately after reading.
               </p>
             )}

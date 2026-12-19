@@ -75,6 +75,7 @@ function createDefaultExtendedState(
     },
     readNotificationIds: [],
     largeTextMode: false,
+    fontScale: 'default',
     reduceMotionMode: false,
   };
 }

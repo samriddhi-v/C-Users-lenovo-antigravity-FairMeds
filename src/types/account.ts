@@ -3,6 +3,8 @@ import type { Language, WorkspaceSection } from './fairmeds';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 
+export type FontScale = 'smaller' | 'default' | 'larger';
+
 export type AccountModalSection =
   | 'registration'
   | 'profile'
@@ -91,6 +93,7 @@ export interface ExtendedAccountState {
   };
   readNotificationIds: string[];
   largeTextMode: boolean;
+  fontScale?: FontScale;
   reduceMotionMode: boolean;
   themeMode?: ThemeMode;
 }
