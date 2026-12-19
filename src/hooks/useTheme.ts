@@ -5,9 +5,9 @@ const THEME_STORAGE_KEY = 'fairmeds_theme_mode';
 const FONT_SCALE_STORAGE_KEY = 'fairmeds_font_scale';
 
 export const FONT_SCALE_PX: Record<FontScale, number> = {
-  smaller: 14,
-  default: 16,
-  larger: 18,
+  smaller: 16,
+  default: 18,
+  larger: 20,
 };
 
 export function loadStoredFontScale(legacyLargeText?: boolean): FontScale {
@@ -45,6 +45,17 @@ export function useFontScale(legacyLargeText?: boolean) {
     applyRootFontScale(fontScale);
   }, [fontScale]);
 
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== FONT_SCALE_STORAGE_KEY) return;
+      if (e.newValue === 'smaller' || e.newValue === 'default' || e.newValue === 'larger') {
+        setFontScale(e.newValue);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
   return {
     fontScale,
     fontSizePx: FONT_SCALE_PX[fontScale],
@@ -69,6 +80,17 @@ export function loadStoredThemeMode(): ThemeMode {
   return 'system';
 }
 
+export function applyRootTheme(resolved: 'light' | 'dark') {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  root.setAttribute('data-theme', resolved);
+  root.style.colorScheme = resolved;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) {
+    meta.setAttribute('content', resolved === 'dark' ? '#121915' : '#F3EDE2');
+  }
+}
+
 export function useTheme(initialMode?: ThemeMode) {
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => initialMode || loadStoredThemeMode());
   const [systemDark, setSystemDark] = useState<boolean>(() => getSystemPrefersDark());
@@ -78,8 +100,27 @@ export function useTheme(initialMode?: ThemeMode) {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
     setSystemDark(mq.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    }
+    const legacy = mq as MediaQueryList & {
+      addListener?: (cb: (e: MediaQueryListEvent) => void) => void;
+      removeListener?: (cb: (e: MediaQueryListEvent) => void) => void;
+    };
+    legacy.addListener?.(onChange);
+    return () => legacy.removeListener?.(onChange);
+  }, []);
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== THEME_STORAGE_KEY) return;
+      if (e.newValue === 'light' || e.newValue === 'dark' || e.newValue === 'system') {
+        setThemeMode(e.newValue);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, []);
 
   const resolvedTheme: 'light' | 'dark' =
@@ -91,9 +132,7 @@ export function useTheme(initialMode?: ThemeMode) {
     } catch {
       // ignore storage errors
     }
-    const root = document.documentElement;
-    root.setAttribute('data-theme', resolvedTheme);
-    root.style.colorScheme = resolvedTheme;
+    applyRootTheme(resolvedTheme);
   }, [themeMode, resolvedTheme]);
 
   return {

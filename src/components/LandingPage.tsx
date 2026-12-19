@@ -1,5 +1,6 @@
 import React from 'react';
 import { ArrowRight, Check, Languages, Mail, ShieldCheck } from 'lucide-react';
+import type { ThemeMode } from '../types/account';
 import type { Language } from '../types/fairmeds';
 import {
   FairMedsLogoMark,
@@ -7,12 +8,15 @@ import {
   LandingHeroIllustration,
 } from './BotanicalGraphics';
 import { MitraCharacter } from './MitraCharacter';
+import { ThemeSwitcher } from './ThemeSwitcher';
 
 interface LandingPageProps {
   lang: Language;
   isCloud: boolean;
+  themeMode?: ThemeMode;
   reduceMotion?: boolean;
   onChangeLang: (next: Language) => void;
+  onChangeTheme?: (next: ThemeMode) => void;
   onEnterWorkspace: () => void;
   onOpenRegistration: () => void;
   onLogin: () => void;
@@ -22,8 +26,10 @@ interface LandingPageProps {
 export const LandingPage: React.FC<LandingPageProps> = ({
   lang,
   isCloud,
+  themeMode,
   reduceMotion = false,
   onChangeLang,
+  onChangeTheme,
   onEnterWorkspace,
   onOpenRegistration,
   onLogin,
@@ -183,10 +189,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <button
                 type="button"
                 onClick={onBackToWorkspaces}
-                className="min-h-[40px] px-3 py-1.5 rounded-md text-xs font-medium text-[#315B4B] hover:bg-[#F3EDE2] whitespace-nowrap"
+                className="min-h-[40px] px-3 py-1.5 rounded-md text-xs font-medium text-[var(--fm-accent)] hover:bg-[var(--fm-hover)] whitespace-nowrap transition-colors"
               >
                 {isHi ? 'कार्यस्थान' : 'Workspaces'}
               </button>
+            )}
+            {themeMode && onChangeTheme && (
+              <ThemeSwitcher themeMode={themeMode} onChange={onChangeTheme} lang={lang} compact />
             )}
             <button
               type="button"
@@ -494,7 +503,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <button
                 type="button"
                 onClick={onOpenRegistration}
-                className="min-h-[48px] px-5 py-2.5 rounded-lg bg-[#D0B17B] hover:bg-[#DEC28F] text-[#244536] text-sm font-semibold transition-colors whitespace-nowrap"
+                className="min-h-[48px] px-5 py-2.5 rounded-lg bg-[var(--fm-brass-bg)] hover:bg-[var(--fm-brass-hover)] text-[var(--fm-brass-fg)] text-sm font-semibold transition-colors whitespace-nowrap"
               >
                 {isHi ? 'पंजीकरण शुरू करें' : 'Start Registration'}
               </button>

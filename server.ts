@@ -2,7 +2,7 @@ import express from "express";
 import path from "path";
 import { fileURLToPath } from "url";
 import dotenv from "dotenv";
-import { handleAiAction } from "./src/server/aiService";
+import { handleAiAction } from "./src/server/aiService.ts";
 
 dotenv.config();
 

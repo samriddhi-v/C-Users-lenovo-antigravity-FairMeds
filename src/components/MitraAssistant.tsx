@@ -369,20 +369,20 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Open Mitra AI Companion"
-          className="fixed bottom-4 right-4 md:bottom-auto md:right-0 md:top-1/2 md:-translate-y-1/2 z-40 hover:scale-[1.04] text-[#30342F] border border-[#315B4B]/35 px-4 py-2.5 md:px-3 md:py-4 rounded-full md:rounded-r-none md:rounded-l-2xl shadow-[0_10px_28px_-6px_rgba(36,69,54,0.28)] flex md:flex-col items-center gap-2 transition-all group"
+          className="fixed bottom-4 right-4 md:bottom-auto md:right-0 md:top-1/2 md:-translate-y-1/2 z-40 hover:scale-[1.04] text-[var(--fm-text)] border border-[var(--fm-border-strong)] px-4 py-2.5 md:px-3 md:py-4 rounded-full md:rounded-r-none md:rounded-l-2xl shadow-[var(--fm-shadow-hover)] flex md:flex-col items-center gap-2 transition-all group"
           style={{
             background:
-              'linear-gradient(155deg, var(--fm-surface) 0%, var(--fm-bg) 52%, rgba(208,177,123,0.22) 100%)',
+              'linear-gradient(155deg, var(--fm-surface) 0%, var(--fm-surface-alt) 58%, var(--fm-warn-bg) 100%)',
           }}
         >
           <span className="relative">
             <MitraCharacter expression="idle" size="md" reduceMotion={reduceMotion} />
             <span
-              className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#D0B17B] ring-2 ring-[#FFFCF6]"
+              className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#D0B17B] ring-2 ring-[var(--fm-surface)]"
               aria-hidden="true"
             />
           </span>
-          <span className="text-xs font-semibold text-[#244536] md:[writing-mode:vertical-rl] md:rotate-180 tracking-wide">
+          <span className="text-xs font-semibold text-[var(--fm-heading)] md:[writing-mode:vertical-rl] md:rotate-180 tracking-wide">
             {lang === 'hi' ? 'मित्र से पूछें' : 'Ask Mitra'}
           </span>
         </button>
@@ -671,14 +671,14 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
                   ? 'हिंदी, Hinglish या English में पूछें...'
                   : 'Ask in English, Hindi, or Hinglish...'
               }
-              className="flex-1 min-h-[44px] px-3.5 bg-[#F3EDE2] border border-[#CFC6B6] rounded-md text-sm text-[#30342F] focus:outline-none focus:ring-2 focus:ring-[#315B4B]"
+              className="flex-1 min-h-[44px] px-3.5 bg-[var(--fm-input-bg)] border border-[var(--fm-border-strong)] rounded-md text-sm text-[var(--fm-text)] focus:outline-none focus:ring-2 focus:ring-[var(--fm-focus-ring)]"
             />
 
             <button
               type="submit"
               disabled={loading || (!input.trim() && !attachBase64)}
               aria-label="Send message to Mitra"
-              className="min-h-[44px] min-w-[44px] bg-[#315B4B] hover:bg-[#26483B] text-[#FFFCF6] rounded-md flex items-center justify-center disabled:opacity-50 transition-colors"
+              className="min-h-[44px] min-w-[44px] bg-[var(--fm-primary-bg)] hover:bg-[var(--fm-primary-hover)] text-[var(--fm-primary-fg)] rounded-md flex items-center justify-center disabled:opacity-50 transition-colors"
             >
               <Send className="w-4 h-4" />
             </button>

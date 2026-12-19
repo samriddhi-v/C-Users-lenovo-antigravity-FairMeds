@@ -1,8 +1,22 @@
 import React from 'react';
-import { ArrowRight, Languages } from 'lucide-react';
+import {
+  ArrowRight,
+  Check,
+  Languages,
+  Mail,
+  Stethoscope,
+  Store,
+  Users,
+} from 'lucide-react';
 import type { ThemeMode } from '../../types/account';
 import type { Language } from '../../types/fairmeds';
-import { FairMedsLogoMark } from '../BotanicalGraphics';
+import {
+  ApothecaryMortarDivider,
+  FairMedsLogoMark,
+  FeatureMotifGraphic,
+  GreetingBotanicalBackdrop,
+} from '../BotanicalGraphics';
+import { MitraCharacter } from '../MitraCharacter';
 import { ThemeSwitcher } from '../ThemeSwitcher';
 import {
   ClinicWorkspaceArt,
@@ -20,7 +34,7 @@ interface WorkspaceEntryPageProps {
   onEnterPharmacy: () => void;
   onEnterPatient: () => void;
   onEnterClinic: () => void;
-  onOpenAbout: () => void;
+  onOpenAbout?: () => void;
 }
 
 export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
@@ -33,68 +47,252 @@ export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
   onEnterPharmacy,
   onEnterPatient,
   onEnterClinic,
-  onOpenAbout,
 }) => {
   const hi = lang === 'hi';
 
-  const choices = [
+  const domains = [
     {
-      id: 'pharmacy',
-      kicker: hi ? 'दुकान' : 'Pharmacy',
-      title: hi ? 'फार्मेसी कार्यस्थान' : 'Pharmacy workspace',
-      body: hi
-        ? 'स्टॉक, बिल, बैच, एक्सपायरी बचाव, सप्लायर और रिपोर्ट। यह Google खाता जिस फार्मेसी का मालिक है, वही रिकॉर्ड खुलेंगे। अन्यथा लेबल किया हुआ नमूना स्टोर दिखेगा।'
-        : 'Stock, invoices, batches, Expiry Rescue, suppliers, and reports. This opens the pharmacy owned by the signed-in Google account. Otherwise you see the labeled sample store.',
+      id: 'pharmacy' as const,
+      icon: Store,
+      title: hi ? 'फार्मेसी' : 'Pharmacy',
+      audience: hi ? 'फार्मासिस्ट व मालिक' : 'Owners & pharmacists',
+      description: hi
+        ? 'स्टॉक, एक्सपायरी बैच और सत्यापित सप्लायर ऑर्डर संभालें।'
+        : 'Track stock, catch expiring batches and order from verified suppliers.',
       action: hi ? 'फार्मेसी खोलें' : 'Enter pharmacy',
       onClick: onEnterPharmacy,
-      art: <PharmacyWorkspaceArt reduceMotion={reduceMotion} className="w-full h-auto" />,
-      card: 'bg-[var(--fm-deep-forest)] text-[var(--fm-ivory)] border-transparent',
-      bodyTone: 'text-[#E4EBE4]',
-      button: 'bg-[var(--fm-ivory)] text-[var(--fm-deep-forest)]',
+      art: (
+        <PharmacyWorkspaceArt
+          reduceMotion={reduceMotion}
+          className="h-[108px] xl:h-[124px] w-auto mx-auto"
+        />
+      ),
+      artWrapClass: 'bg-[radial-gradient(ellipse_at_50%_10%,rgba(245,223,176,0.22),rgba(255,252,246,0.06)_72%)] border border-[#F5DFB0]/18',
+      surfaceClass:
+        'bg-[radial-gradient(circle_at_92%_8%,rgba(227,191,114,0.22),transparent_48%),linear-gradient(155deg,var(--fm-hero-bg)_0%,var(--fm-hero-bg-2)_100%)] text-[var(--fm-hero-fg)] border-[#D0B17B]/42',
+      metaClass: 'text-[#F5DFB0]',
+      titleClass: 'text-[var(--fm-hero-fg)]',
+      bodyClass: 'text-[var(--fm-hero-muted)]',
+      buttonClass:
+        'bg-[var(--fm-brass-bg)] text-[var(--fm-brass-fg)] hover:bg-[var(--fm-brass-hover)]',
     },
     {
-      id: 'patient',
-      kicker: hi ? 'मरीज़' : 'Patient',
-      title: hi ? 'मरीज़ कार्यस्थान' : 'Patient workspace',
-      body: hi
-        ? 'दवा का नाम खोजें और उन फार्मेसियों को देखें जिन्होंने उपलब्धता हाल में पुष्टि की है। सूची में दिखना स्टॉक की गारंटी नहीं है। यहाँ नमूना दुकानें असली उपलब्धता की तरह नहीं दिखाई जातीं।'
-        : 'Search a medicine and see pharmacies that recently confirmed availability. A listing is not a guarantee of stock. Sample stores are not shown here as real availability.',
-      action: hi ? 'मरीज़ के रूप में जाएँ' : 'Enter as a patient',
+      id: 'patient' as const,
+      icon: Users,
+      title: hi ? 'मरीज़' : 'Patient',
+      audience: hi ? 'मरीज़ व परिवार' : 'Individuals & families',
+      description: hi
+        ? 'सत्यापित उपलब्धता के साथ दवाएँ खोजें और नुस्खे समझें।'
+        : 'Find medicines with verified availability and read prescriptions clearly.',
+      action: hi ? 'मरीज़ के रूप में जाएँ' : 'Enter patient',
       onClick: onEnterPatient,
-      art: <PatientWorkspaceArt reduceMotion={reduceMotion} className="w-full h-auto" />,
-      card: 'bg-[var(--fm-ivory)] text-[var(--fm-charcoal)] border-[var(--fm-sage)]',
-      bodyTone: 'text-[var(--fm-muted)]',
-      button: 'text-[var(--fm-ivory)]',
+      art: (
+        <PatientWorkspaceArt
+          reduceMotion={reduceMotion}
+          className="h-[108px] xl:h-[124px] w-auto mx-auto"
+        />
+      ),
+      artWrapClass: 'bg-[radial-gradient(ellipse_at_50%_15%,rgba(227,191,114,0.22),rgba(185,111,88,0.1)_78%)] border border-[#B96F58]/18',
+      surfaceClass:
+        'bg-[linear-gradient(158deg,var(--fm-surface)_0%,var(--fm-surface)_42%,var(--fm-terracotta-wash)_100%)] text-[var(--fm-text)] border-[#B96F58]/38',
+      metaClass: 'text-[var(--fm-terracotta-fg)]',
+      titleClass: 'text-[var(--fm-heading)]',
+      bodyClass: 'text-[var(--fm-muted)]',
+      buttonClass:
+        'bg-[var(--fm-primary-bg)] text-[var(--fm-primary-fg)] hover:bg-[var(--fm-primary-hover)]',
     },
     {
-      id: 'clinic',
-      kicker: hi ? 'क्लिनिक' : 'Clinic',
-      title: hi ? 'क्लिनिक कार्यस्थान' : 'Clinic workspace',
-      body: hi
-        ? 'क्लिनिक डिस्पेंसरी के लिए फॉर्मूलरी, दवा की ज़रूरत, रसीद और एक्सपायरी निगरानी। क्लिनिक के रिकॉर्ड फार्मेसी के रिकॉर्ड से अलग रहते हैं, और केवल मालिक खाते के लिए खुलते हैं।'
-        : 'A clinic dispensary for formulary, medicine requirements, receipts, and expiry watch. Clinic records stay separate from pharmacy records and open only for the owning account.',
+      id: 'clinic' as const,
+      icon: Stethoscope,
+      title: hi ? 'क्लिनिक' : 'Clinic',
+      audience: hi ? 'क्लिनिक व स्वास्थ्य टीमें' : 'Clinics & care teams',
+      description: hi
+        ? 'डिस्पेंसरी स्टॉक, एक्सपायरी और दवा ऑर्डर व्यवस्थित रखें।'
+        : 'Organise dispensary stock, monitor expiry and plan medicine orders.',
       action: hi ? 'क्लिनिक खोलें' : 'Enter clinic',
       onClick: onEnterClinic,
-      art: <ClinicWorkspaceArt reduceMotion={reduceMotion} className="w-full h-auto" />,
-      card: 'bg-[linear-gradient(160deg,var(--fm-ivory),var(--fm-oat)_55%,rgba(167,181,160,0.55))] text-[var(--fm-charcoal)] border-[var(--fm-border)]',
-      bodyTone: 'text-[var(--fm-muted)]',
-      button: 'text-[var(--fm-ivory)]',
+      art: (
+        <ClinicWorkspaceArt
+          reduceMotion={reduceMotion}
+          className="h-[108px] xl:h-[124px] w-auto mx-auto"
+        />
+      ),
+      artWrapClass: 'bg-[radial-gradient(ellipse_at_50%_12%,rgba(167,181,160,0.28),rgba(227,191,114,0.14)_80%)] border border-[var(--fm-sage)]/35',
+      surfaceClass:
+        'bg-[linear-gradient(155deg,var(--fm-sage-wash)_0%,var(--fm-surface)_52%,var(--fm-honey-wash)_100%)] text-[var(--fm-text)] border-[var(--fm-sage)]',
+      metaClass: 'text-[var(--fm-accent)]',
+      titleClass: 'text-[var(--fm-heading)]',
+      bodyClass: 'text-[var(--fm-muted)]',
+      buttonClass:
+        'bg-[var(--fm-primary-bg)] text-[var(--fm-primary-fg)] hover:bg-[var(--fm-primary-hover)]',
     },
   ];
 
+  const features: Array<{
+    kind: 'stock' | 'rescue' | 'discovery' | 'suppliers' | 'pool';
+    name: string;
+    desc: string;
+    tileClass: string;
+    plateClass: string;
+    titleClass: string;
+    descClass: string;
+    accentLine: string;
+  }> = [
+    {
+      kind: 'stock',
+      name: 'Capture',
+      desc: hi
+        ? 'बिल, बारकोड या आवाज़ से स्टॉक ड्राफ्ट बनाएँ और जाँचकर सेव करें।'
+        : 'Turn bills, barcodes and voice notes into stock drafts you confirm before saving.',
+      tileClass:
+        'bg-[linear-gradient(145deg,var(--fm-surface)_0%,var(--fm-sage-wash)_100%)] border-[var(--fm-sage)]/70',
+      plateClass: 'bg-[#F7F1E6] border-[#D0B17B]/45',
+      titleClass: 'text-[var(--fm-heading)]',
+      descClass: 'text-[var(--fm-muted)]',
+      accentLine: 'bg-[#315B4B]',
+    },
+    {
+      kind: 'rescue',
+      name: 'Rescue',
+      desc: hi
+        ? 'नज़दीकी एक्सपायरी बैच पहले पहचानें और बचाया गया मूल्य ट्रैक करें।'
+        : 'Spot near-expiry batches early and track the stock value you save.',
+      tileClass:
+        'bg-[linear-gradient(145deg,var(--fm-surface)_0%,var(--fm-terracotta-wash)_75%,var(--fm-honey-wash)_100%)] border-[#B96F58]/40',
+      plateClass: 'bg-[#FBF3EC] border-[#B96F58]/30',
+      titleClass: 'text-[var(--fm-heading)]',
+      descClass: 'text-[var(--fm-muted)]',
+      accentLine: 'bg-[#B96F58]',
+    },
+    {
+      kind: 'discovery',
+      name: 'Find',
+      desc: hi
+        ? 'स्पष्ट अंतिम-सत्यापन समय के साथ दवा की उपलब्धता खोजें।'
+        : 'Search medicines alongside timestamps showing when stock was last verified.',
+      tileClass:
+        'bg-[linear-gradient(155deg,var(--fm-surface)_0%,var(--fm-honey-wash)_100%)] border-[#D0B17B]/55',
+      plateClass: 'bg-[#FAF4E5] border-[#D0B17B]/45',
+      titleClass: 'text-[var(--fm-heading)]',
+      descClass: 'text-[var(--fm-muted)]',
+      accentLine: 'bg-[#D0B17B]',
+    },
+    {
+      kind: 'suppliers',
+      name: 'FairReach',
+      desc: hi
+        ? 'सत्यापित सप्लायर को डिलीवरी भरोसे पर देखें, विज्ञापन पर नहीं।'
+        : 'Rank verified suppliers on delivery reliability—never paid placement.',
+      tileClass:
+        'bg-[radial-gradient(circle_at_90%_12%,rgba(227,191,114,0.26),transparent_52%),linear-gradient(155deg,var(--fm-hero-bg)_0%,var(--fm-hero-bg-2)_100%)] border-[#D0B17B]/40',
+      plateClass: 'bg-[#F7F1E6] border-[#F5DFB0]/40',
+      titleClass: 'text-[var(--fm-hero-fg)]',
+      descClass: 'text-[var(--fm-hero-muted)]',
+      accentLine: 'bg-[#E3BF72]',
+    },
+    {
+      kind: 'pool',
+      name: 'Pool',
+      desc: hi
+        ? 'माँग निजी रखते हुए समूह में बेहतर सप्लायर कोटेशन मँगाएँ।'
+        : 'Combine demand privately to request fairer supplier quotes.',
+      tileClass:
+        'bg-[linear-gradient(155deg,var(--fm-sage-wash)_0%,var(--fm-surface)_65%,var(--fm-terracotta-wash)_100%)] border-[var(--fm-border-strong)]',
+      plateClass: 'bg-[#F7F1E6] border-[#A7B5A0]/55',
+      titleClass: 'text-[var(--fm-heading)]',
+      descClass: 'text-[var(--fm-muted)]',
+      accentLine: 'bg-[#A7B5A0]',
+    },
+  ];
+
+  const trustPoints = hi
+    ? [
+        {
+          title: 'सत्यापित जानकारी',
+          desc: 'स्टॉक की तारीख़ और लाइसेंस स्थिति साफ़ दिखती है।',
+        },
+        {
+          title: 'पारदर्शी सप्लायर दृश्यता',
+          desc: 'सप्लायर क्रम डिलीवरी रिकॉर्ड से तय होता है, प्रचार से नहीं।',
+        },
+        {
+          title: 'डिफ़ॉल्ट रूप से निजी',
+          desc: 'निजी रिकॉर्ड केवल संबंधित खाते के लिए ही खुलते हैं।',
+        },
+        {
+          title: 'मानव-पुष्ट निर्णय',
+          desc: 'सॉफ़्टवेयर केवल ड्राफ्ट बनाता है; अंतिम फ़ैसला हमेशा आपका।',
+        },
+      ]
+    : [
+        {
+          title: 'Verified information',
+          desc: 'Freshness dates and licence details stay visible.',
+        },
+        {
+          title: 'Transparent visibility',
+          desc: 'Supplier ranking reflects real delivery history, not ads.',
+        },
+        {
+          title: 'Private by default',
+          desc: 'Account records stay private to the people who own them.',
+        },
+        {
+          title: 'Human-confirmed decisions',
+          desc: 'Software drafts; people approve every stock and order change.',
+        },
+      ];
+
+  const primaryFeatures = features.slice(0, 2);
+  const secondaryFeatures = features.slice(2);
+
   return (
-    <div className={`min-h-screen fm-texture text-[var(--fm-text)] ${reduceMotion ? 'motion-reduce' : ''}`}>
-      <header className="sticky top-0 z-30 border-b border-[var(--fm-border)] bg-[var(--fm-header)] backdrop-blur-sm">
-        <div className="max-w-[1120px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <div className="inline-flex items-center gap-2.5 min-w-0">
-            <FairMedsLogoMark className="w-8 h-8 shrink-0" />
-            <span className="font-display text-xl font-bold tracking-tight text-[var(--fm-deep-forest)]">
+    <div
+      id="top"
+      className={`min-h-screen bg-[var(--fm-bg)] text-[var(--fm-text)] overflow-x-clip flex flex-col ${
+        reduceMotion ? 'motion-reduce' : ''
+      }`}
+    >
+      {/* Compact Sticky Header */}
+      <header className="sticky top-0 z-30 border-b border-[var(--fm-brass)]/35 bg-[var(--fm-header)] backdrop-blur-sm">
+        <div className="max-w-[1200px] mx-auto px-3 sm:px-6 min-h-[56px] py-2 flex items-center justify-between gap-2 sm:gap-6">
+          <a
+            href="#top"
+            className="fm-focus inline-flex items-center gap-2 min-w-0 shrink-0 whitespace-nowrap"
+          >
+            <FairMedsLogoMark className="w-7 h-7 shrink-0" />
+            <span className="font-display text-lg font-bold tracking-tight text-[var(--fm-heading)]">
               FairMeds
             </span>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
+          </a>
+
+          <nav
+            aria-label={hi ? 'पृष्ठ अनुभाग' : 'Page sections'}
+            className="hidden md:flex items-center gap-6 text-sm font-medium text-[var(--fm-muted)]"
+          >
+            <a
+              href="#why"
+              className="fm-focus hover:text-[var(--fm-accent)] transition-colors whitespace-nowrap shrink-0"
+            >
+              {hi ? 'क्यों FairMeds' : 'Why FairMeds'}
+            </a>
+            <a
+              href="#features"
+              className="fm-focus hover:text-[var(--fm-accent)] transition-colors whitespace-nowrap shrink-0"
+            >
+              {hi ? 'सुविधाएँ' : 'Features'}
+            </a>
+            <a
+              href="#trust"
+              className="fm-focus hover:text-[var(--fm-accent)] transition-colors whitespace-nowrap shrink-0"
+            >
+              {hi ? 'विश्वास' : 'Trust'}
+            </a>
+          </nav>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {signedInLabel && (
-              <span className="hidden md:inline max-w-[220px] truncate text-xs text-[var(--fm-muted)]">
+              <span className="hidden xl:inline max-w-[180px] truncate text-xs text-[var(--fm-muted)] mr-1">
                 {signedInLabel}
               </span>
             )}
@@ -102,75 +300,323 @@ export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
             <button
               type="button"
               onClick={() => onChangeLang(hi ? 'en' : 'hi')}
-              className="fm-focus min-h-[40px] px-3 rounded-md border border-[var(--fm-border-strong)] bg-[var(--fm-oat)] text-xs font-medium inline-flex items-center gap-1.5"
+              className="fm-focus min-h-[34px] px-2 sm:px-2.5 rounded-md border border-[var(--fm-border-strong)] bg-[var(--fm-surface-alt)] hover:bg-[var(--fm-hover)] text-[var(--fm-text)] text-xs font-medium inline-flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 transition-colors"
             >
-              <Languages className="w-3.5 h-3.5 text-[var(--fm-forest)]" />
-              <span>{hi ? 'English' : 'हिन्दी'}</span>
+              <Languages className="w-3.5 h-3.5 text-[var(--fm-accent)] shrink-0" aria-hidden="true" />
+              <span>{hi ? 'EN' : 'हिन्दी'}</span>
             </button>
           </div>
         </div>
       </header>
 
-      <main className="max-w-[1120px] mx-auto px-4 sm:px-6 py-10 sm:py-14">
-        <div className="max-w-[680px] fm-enter">
-          <p className="text-xs font-semibold tracking-[0.16em] uppercase text-[var(--fm-forest)]">
-            {hi ? 'एक ब्रांड, तीन कार्यस्थान' : 'One brand, three workspaces'}
-          </p>
-          <h1 className="font-display text-4xl sm:text-5xl text-[var(--fm-deep-forest)] mt-3 leading-[1.15]">
-            {hi ? 'आप FairMeds किस रूप में खोलना चाहते हैं?' : 'How would you like to open FairMeds?'}
-          </h1>
-          <p className="mt-4 text-[0.9375rem] leading-relaxed text-[var(--fm-muted)]">
-            {hi
-              ? 'फार्मेसी, मरीज़ और क्लिनिक एक ही देखभाल नेटवर्क का हिस्सा हैं। कार्यस्थान चुनना पहचान की पुष्टि नहीं है।'
-              : 'Pharmacy, patient, and clinic belong to the same care network. Choosing a workspace does not verify who you are.'}
-          </p>
-        </div>
-
-        <div className="mt-10 grid gap-5 lg:grid-cols-3">
-          {choices.map((choice, index) => (
-            <article
-              key={choice.id}
-              className={`fm-enter rounded-3xl border p-5 sm:p-6 flex flex-col min-h-[420px] shadow-[0_18px_40px_rgba(36,69,54,0.06)] ${choice.card}`}
-              style={{ animationDelay: reduceMotion ? undefined : `${80 + index * 70}ms` }}
-            >
-              <div className="rounded-2xl overflow-hidden bg-black/5">{choice.art}</div>
-              <p className="mt-5 text-[0.6875rem] font-semibold tracking-[0.14em] uppercase opacity-80">
-                {choice.kicker}
-              </p>
-              <h2 className="font-display text-2xl mt-1">{choice.title}</h2>
-              <p className={`mt-3 text-sm leading-relaxed flex-1 ${choice.bodyTone}`}>{choice.body}</p>
-              <button
-                type="button"
-                onClick={choice.onClick}
-                className={`fm-focus mt-6 min-h-[48px] rounded-xl px-4 text-sm font-semibold inline-flex items-center justify-between gap-3 ${choice.button}`}
-                style={
-                  choice.id === 'pharmacy'
-                    ? undefined
-                    : { background: 'linear-gradient(135deg, var(--fm-deep-forest), var(--fm-forest))' }
-                }
-              >
-                <span>{choice.action}</span>
-                <ArrowRight className="w-4 h-4 shrink-0" />
-              </button>
-            </article>
-          ))}
-        </div>
-
-        <div className="mt-10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 text-sm text-[var(--fm-muted)]">
-          <p className="max-w-[640px] leading-relaxed">
-            {hi
-              ? 'फार्मेसी और क्लिनिक के निजी रिकॉर्ड केवल उसी Google खाते के लिए खुलते हैं जो उनका मालिक है। मरीज़ खोज सार्वजनिक पुष्टि का उपयोग करती है।'
-              : 'Private pharmacy and clinic records open only for the Google account that owns them. Patient search uses public confirmations only.'}
-          </p>
-          <button
-            type="button"
-            onClick={onOpenAbout}
-            className="fm-focus shrink-0 text-[var(--fm-forest)] font-semibold underline-offset-4 hover:underline text-left"
+      <main className="flex-1">
+        {/* First Viewport: Sunlit Typography-Led Hero + 3 Distinct Workspace Cards */}
+        <section
+          aria-label={hi ? 'FairMeds कार्यस्थान' : 'FairMeds workspaces'}
+          className="relative overflow-hidden"
+          style={{ background: 'var(--fm-sun-hero)' }}
+        >
+          {/* Layered organic botanical corner accents (subtle, zero competition with hero title) */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none select-none absolute -top-2 -right-10 h-44 sm:h-52 opacity-50"
           >
-            {hi ? 'FairMeds कैसे काम करता है' : 'How FairMeds works'}
-          </button>
-        </div>
+            <GreetingBotanicalBackdrop />
+          </div>
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 220 180"
+            fill="none"
+            className="pointer-events-none select-none hidden sm:block absolute -top-4 -left-10 w-52 h-44 opacity-35"
+          >
+            <circle cx="62" cy="54" r="68" fill="var(--fm-champagne)" fillOpacity="0.48" />
+            <path
+              d="M22 146 C52 94, 84 62, 134 22"
+              stroke="var(--fm-sage)"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+            <path
+              d="M68 90 C38 80, 22 96, 36 116 C56 118, 66 106, 68 90 Z"
+              fill="var(--fm-sage)"
+              fillOpacity="0.45"
+            />
+            <path
+              d="M96 58 C122 50, 138 66, 126 84 C106 86, 98 74, 96 58 Z"
+              fill="var(--fm-honey)"
+              fillOpacity="0.42"
+            />
+          </svg>
+
+          <div className="relative max-w-[1200px] mx-auto px-4 sm:px-6 pt-5 sm:pt-6 pb-9 sm:pb-10 lg:min-h-[calc(100svh-57px)] flex flex-col justify-center">
+            <div className="fm-enter text-center flex flex-col items-center">
+              <h1 className="font-display text-[clamp(2.35rem,4.5vw,3.45rem)] font-semibold text-[var(--fm-heading)] leading-[1.03] tracking-[-0.025em]">
+                FairMeds
+              </h1>
+
+              {/* Delicate warm-brass apothecary divider */}
+              <div className="mt-2 flex items-center gap-2.5" aria-hidden="true">
+                <span className="h-px w-10 bg-[var(--fm-honey)]/75" />
+                <svg viewBox="0 0 18 14" fill="none" className="w-4 h-3.5 text-[var(--fm-honey)]">
+                  <path
+                    d="M9 1 C5.5 4.2, 5.5 9.2, 9 12.5 C12.5 9.2, 12.5 4.2, 9 1 Z"
+                    fill="currentColor"
+                    fillOpacity="0.72"
+                  />
+                  <path
+                    d="M2 8.2 C4.2 5.4, 7 5.8, 9 12.2 C6 12, 3.2 10.6, 2 8.2 Z"
+                    fill="var(--fm-sage)"
+                    fillOpacity="0.82"
+                  />
+                  <path
+                    d="M16 8.2 C13.8 5.4, 11 5.8, 9 12.2 C12 12, 14.8 10.6, 16 8.2 Z"
+                    fill="var(--fm-terracotta)"
+                    fillOpacity="0.6"
+                  />
+                </svg>
+                <span className="h-px w-10 bg-[var(--fm-honey)]/75" />
+              </div>
+
+              <p className="font-display text-[clamp(1.05rem,1.75vw,1.3rem)] font-medium text-[var(--fm-text)] mt-1.5 leading-snug">
+                {hi
+                  ? 'एक प्लेटफ़ॉर्म। तीन जुड़े हुए अनुभव।'
+                  : 'One platform. Three connected experiences.'}
+              </p>
+              <p className="mt-1 text-sm text-[var(--fm-muted)] max-w-[52ch]">
+                {hi
+                  ? 'दवा की पहुँच को सरल, स्मार्ट और निष्पक्ष बनाना।'
+                  : 'Making medicine access simpler, smarter and fairer.'}
+              </p>
+            </div>
+
+            <div className="mt-6 sm:mt-7 grid gap-4 sm:gap-5 lg:grid-cols-3 items-stretch">
+              {domains.map((domain, index) => {
+                const Icon = domain.icon;
+                return (
+                  <article
+                    key={domain.id}
+                    className={`fm-enter rounded-3xl border p-4 sm:p-5 flex flex-col shadow-[var(--fm-shadow)] transition-transform duration-200 hover:-translate-y-0.5 ${domain.surfaceClass}`}
+                    style={{ animationDelay: reduceMotion ? undefined : `${50 + index * 50}ms` }}
+                  >
+                    <div className={`rounded-2xl overflow-hidden px-3 py-2 ${domain.artWrapClass}`}>
+                      {domain.art}
+                    </div>
+
+                    <div className="mt-3.5 flex items-center justify-between gap-2">
+                      <h2
+                        className={`font-display text-xl sm:text-2xl font-semibold leading-tight ${domain.titleClass}`}
+                      >
+                        {domain.title}
+                      </h2>
+                      <Icon className={`w-4 h-4 shrink-0 ${domain.metaClass}`} aria-hidden="true" />
+                    </div>
+
+                    <p className={`text-xs font-medium mt-0.5 ${domain.metaClass}`}>
+                      {domain.audience}
+                    </p>
+
+                    <p className={`mt-2 text-sm leading-snug flex-1 ${domain.bodyClass}`}>
+                      {domain.description}
+                    </p>
+
+                    <button
+                      type="button"
+                      onClick={domain.onClick}
+                      className={`fm-focus mt-4 min-h-[44px] w-full rounded-xl px-4 py-2 text-sm font-semibold inline-flex items-center justify-between gap-3 transition-colors whitespace-nowrap ${domain.buttonClass}`}
+                    >
+                      <span>{domain.action}</span>
+                      <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    </button>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* Section 1: Why FairMeds? — Sunlit Ivory Editorial Statement */}
+        <section
+          id="why"
+          className="scroll-mt-16 relative overflow-hidden border-y border-[var(--fm-brass)]/35 py-11 sm:py-14"
+          style={{ background: 'var(--fm-sun-band)' }}
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none select-none absolute -bottom-16 -right-12 w-64 h-64 rounded-full"
+            style={{
+              background:
+                'radial-gradient(circle, var(--fm-honey-wash) 0%, transparent 70%)',
+            }}
+          />
+          <div className="relative max-w-[1200px] mx-auto px-4 sm:px-6 grid lg:grid-cols-12 gap-6 lg:gap-10 items-center">
+            <div className="lg:col-span-4 flex items-center gap-3.5">
+              <div className="rounded-2xl bg-[#FAF2E0] border border-[#D0B17B]/50 p-1.5 shrink-0">
+                <ApothecaryMortarDivider className="w-10 h-10" />
+              </div>
+              <div>
+                <span className="block h-0.5 w-8 rounded-full bg-[var(--fm-honey)] mb-2" aria-hidden="true" />
+                <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--fm-heading)] leading-tight">
+                  {hi ? 'FairMeds क्यों?' : 'Why FairMeds?'}
+                </h2>
+              </div>
+            </div>
+
+            <div className="lg:col-span-8">
+              <p className="text-base sm:text-lg text-[var(--fm-text)] leading-[1.65] max-w-[60ch]">
+                {hi
+                  ? 'दवा की जानकारी हाथ से लिखे रजिस्टर, छूटी हुई एक्सपायरी और अंदाज़ों में नहीं खोनी चाहिए। FairMeds फार्मेसियों, मरीज़ों और क्लिनिकों को साझा व सत्यापित रिकॉर्ड पर जोड़ता है—ताकि सही स्टॉक बर्बाद न हो, छोटी दुकानें पीछे न छूटें और मरीज़ों को पुरानी सूचियों के पीछे न भागना पड़े।'
+                  : 'Medicine shouldn’t get lost between handwritten registers, missed expiry dates and guesswork. FairMeds brings pharmacies, patients and clinics onto shared, verified records—so good stock isn’t wasted, smaller shops aren’t overlooked, and patients find what they need without chasing outdated listings.'}
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Section 2: What makes FairMeds different? — Five Visually Distinct Botanical Tiles */}
+        <section
+          id="features"
+          className="scroll-mt-16 relative overflow-hidden py-11 sm:py-14 border-b border-[var(--fm-border)]"
+          style={{
+            background:
+              'radial-gradient(ellipse 65% 50% at 15% 15%, var(--fm-honey-wash) 0%, transparent 65%), radial-gradient(ellipse 55% 45% at 88% 85%, var(--fm-sage-wash) 0%, transparent 68%), var(--fm-bg)',
+          }}
+        >
+          <div className="relative max-w-[1200px] mx-auto px-4 sm:px-6 space-y-6">
+            <div className="flex items-end justify-between gap-4">
+              <div>
+                <span className="block h-0.5 w-8 rounded-full bg-[var(--fm-terracotta)]/75 mb-2" aria-hidden="true" />
+                <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--fm-heading)] leading-tight">
+                  {hi ? 'FairMeds को क्या अलग बनाता है?' : 'What makes FairMeds different?'}
+                </h2>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              {/* Top Row: 2 horizontal marquee features with distinct palettes */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {primaryFeatures.map((feat) => (
+                  <div
+                    key={feat.kind}
+                    className={`rounded-3xl border p-5 sm:p-6 flex items-center gap-4 sm:gap-5 transition-transform duration-200 hover:-translate-y-0.5 ${feat.tileClass}`}
+                  >
+                    <div className={`rounded-2xl border px-1.5 py-1 shrink-0 ${feat.plateClass}`}>
+                      <FeatureMotifGraphic kind={feat.kind} />
+                    </div>
+                    <div className="space-y-1 min-w-0">
+                      <span className={`block h-0.5 w-6 rounded-full ${feat.accentLine}`} aria-hidden="true" />
+                      <h3 className={`font-display text-xl font-semibold leading-tight pt-0.5 ${feat.titleClass}`}>
+                        {feat.name}
+                      </h3>
+                      <p className={`text-sm leading-snug max-w-[44ch] ${feat.descClass}`}>
+                        {feat.desc}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Bottom Row: 3 compact varied features (including deep-forest FairReach anchor) */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {secondaryFeatures.map((feat) => (
+                  <div
+                    key={feat.kind}
+                    className={`rounded-3xl border p-5 flex flex-row md:flex-col items-center md:items-start gap-4 md:gap-3 transition-transform duration-200 hover:-translate-y-0.5 ${feat.tileClass}`}
+                  >
+                    <div className={`rounded-2xl border px-1.5 py-1 shrink-0 ${feat.plateClass}`}>
+                      <FeatureMotifGraphic kind={feat.kind} />
+                    </div>
+                    <div className="space-y-1 min-w-0">
+                      <span className={`block h-0.5 w-6 rounded-full ${feat.accentLine}`} aria-hidden="true" />
+                      <h3 className={`font-display text-lg font-semibold leading-tight pt-0.5 ${feat.titleClass}`}>
+                        {feat.name}
+                      </h3>
+                      <p className={`text-sm leading-snug ${feat.descClass}`}>
+                        {feat.desc}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Section 3: Built on trust. — Sunlit Deep Forest Band with Compact Mitra Cameo */}
+        <section
+          id="trust"
+          className="scroll-mt-16 relative overflow-hidden py-11 sm:py-14 text-[var(--fm-hero-fg)]"
+          style={{
+            background:
+              'radial-gradient(ellipse 46% 85% at 8% 50%, rgba(227, 191, 114, 0.16) 0%, transparent 65%), radial-gradient(ellipse 52% 70% at 96% 18%, rgba(167, 181, 160, 0.14) 0%, transparent 60%), linear-gradient(155deg, var(--fm-hero-bg) 0%, var(--fm-hero-bg-2) 100%)',
+          }}
+        >
+          <div className="relative max-w-[1200px] mx-auto px-4 sm:px-6 grid lg:grid-cols-12 gap-7 lg:gap-10 items-center">
+            <div className="lg:col-span-4 flex items-center gap-3.5">
+              <div className={reduceMotion ? 'shrink-0' : 'fm-float-slow shrink-0'}>
+                <MitraCharacter expression="idle" size="md" reduceMotion={reduceMotion} />
+              </div>
+              <div>
+                <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--fm-hero-fg)] leading-tight">
+                  {hi ? 'विश्वास पर निर्मित।' : 'Built on trust.'}
+                </h2>
+                <p className="text-xs text-[#F5DFB0] mt-0.5">
+                  {hi ? 'मित्र · FairMeds साथी' : 'Mitra · FairMeds guide'}
+                </p>
+              </div>
+            </div>
+
+            <div className="lg:col-span-8 grid sm:grid-cols-2 gap-x-8 gap-y-5">
+              {trustPoints.map((pt) => (
+                <div key={pt.title} className="flex items-start gap-3">
+                  <span
+                    className="w-6 h-6 rounded-full bg-[#F5DFB0]/14 border border-[#F5DFB0]/35 inline-flex items-center justify-center shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  >
+                    <Check className="w-3.5 h-3.5 text-[#F5DFB0]" />
+                  </span>
+                  <div className="space-y-0.5 min-w-0">
+                    <h3 className="text-sm font-semibold text-[var(--fm-hero-fg)]">
+                      {pt.title}
+                    </h3>
+                    <p className="text-xs sm:text-sm text-[var(--fm-hero-muted)] leading-snug">
+                      {pt.desc}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
       </main>
+
+      {/* Quiet Warm Footer */}
+      <footer
+        className="border-t border-[var(--fm-brass)]/40 py-5 text-xs text-[var(--fm-muted)]"
+        style={{ background: 'var(--fm-sun-band)' }}
+      >
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <FairMedsLogoMark className="w-5 h-5 shrink-0" />
+            <span className="font-semibold text-[var(--fm-heading)]">FairMeds</span>
+            <span aria-hidden="true">·</span>
+            <span>
+              {hi
+                ? 'सरल, स्मार्ट और निष्पक्ष दवा पहुँच।'
+                : 'Simpler, smarter, fairer medicine access.'}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <a
+              href="mailto:support@fairmeds.in"
+              className="fm-focus inline-flex items-center gap-1.5 hover:text-[var(--fm-accent)] transition-colors"
+            >
+              <Mail className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>support@fairmeds.in</span>
+            </a>
+            <span aria-hidden="true">·</span>
+            <span>{hi ? 'सोम–शनि, सुबह 9–शाम 7' : 'Mon–Sat, 9 AM – 7 PM IST'}</span>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 };

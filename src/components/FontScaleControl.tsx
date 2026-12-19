@@ -15,9 +15,9 @@ export const FontScaleControl: React.FC<FontScaleControlProps> = ({
 }) => {
   const hi = lang === 'hi';
   const options: Array<{ id: FontScale; label: string; hint: string }> = [
-    { id: 'smaller', label: hi ? 'छोटा' : 'Smaller', hint: '14px' },
-    { id: 'default', label: hi ? 'डिफ़ॉल्ट' : 'Default', hint: '16px' },
-    { id: 'larger', label: hi ? 'बड़ा' : 'Larger', hint: '18px' },
+    { id: 'smaller', label: hi ? 'छोटा' : 'Smaller', hint: '16px' },
+    { id: 'default', label: hi ? 'डिफ़ॉल्ट' : 'Default', hint: '18px' },
+    { id: 'larger', label: hi ? 'बड़ा' : 'Larger', hint: '20px' },
   ];
 
   return (
@@ -36,12 +36,16 @@ export const FontScaleControl: React.FC<FontScaleControlProps> = ({
             aria-pressed={active}
             className={`fm-focus min-h-[36px] px-3 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
               active
-                ? 'bg-[#315B4B] text-[#FFFCF6] shadow-xs'
-                : 'text-[#30342F] hover:bg-[#EAE3D7]'
+                ? 'bg-[var(--fm-primary-bg)] text-[var(--fm-primary-fg)] shadow-xs'
+                : 'text-[var(--fm-text)] hover:bg-[var(--fm-hover)]'
             }`}
           >
             <span>{opt.label}</span>
-            <span className={`font-mono text-[0.6875rem] ${active ? 'text-[#F5DFB0]' : 'text-[#5A6056]'}`}>
+            <span
+              className={`font-mono text-[0.6875rem] ${
+                active ? 'text-[#F5DFB0]' : 'text-[var(--fm-muted)]'
+              }`}
+            >
               {opt.hint}
             </span>
           </button>

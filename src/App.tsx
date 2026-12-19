@@ -17,7 +17,7 @@ import { FairMedsLogoMark } from './components/BotanicalGraphics';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LandingPage } from './components/LandingPage';
 import { PatientWorkspace } from './components/patient/PatientWorkspace';
-import { ClinicArrival } from './components/workspace/WorkspaceArrival';
+import { ClinicWorkspace } from './components/clinic/ClinicWorkspace';
 import { WorkspaceEntryPage } from './components/workspace/WorkspaceEntryPage';
 import { MitraAssistant } from './components/MitraAssistant';
 import { FindMedicinesPage } from './components/pages/FindMedicinesPage';
@@ -33,10 +33,11 @@ import {
   type PoolPrefillDraft,
 } from './components/pages/SuppliersOrdersPage';
 import { useAccountUtilities } from './hooks/useAccountUtilities';
+import { useAuthSession } from './hooks/useAuthSession';
+import { useClinicStore } from './hooks/useClinicStore';
 import { useFontScale, useTheme } from './hooks/useTheme';
 import { useUnifiedStore } from './hooks/useUnifiedStore';
 import { ThemeSwitcher } from './components/ThemeSwitcher';
-import { loginWithGoogle, logoutUser } from './lib/firebase';
 import { getText, NAV_LABELS } from './lib/i18n';
 import { hrefFor, parseRoute, type AppRoute } from './lib/routes';
 import type { AccountModalSection, NotificationDestination } from './types/account';
@@ -57,9 +58,20 @@ const SIX_SECTIONS: Array<{
 const LANG_KEY = 'fairmeds_lang';
 
 function WorkspaceShell() {
-  const store = useUnifiedStore();
   const { themeMode, setThemeMode } = useTheme();
   const [route, setRoute] = useState<AppRoute>(() => parseRoute(window.location.pathname));
+  const authSession = useAuthSession();
+  const store = useUnifiedStore({
+    user: authSession.user,
+    authReady: authSession.authReady,
+    enablePharmacySync: route.view === 'pharmacy',
+    enablePublicListings: route.view === 'patient' || route.view === 'pharmacy',
+  });
+  const clinic = useClinicStore(route.view === 'clinic' ? route.clinicId : undefined, {
+    user: authSession.user,
+    authReady: authSession.authReady,
+    enabled: route.view === 'clinic',
+  });
   const [lang, setLang] = useState<Language>(() => {
     const saved = window.localStorage.getItem(LANG_KEY);
     return saved === 'hi' ? 'hi' : 'en';
@@ -183,8 +195,35 @@ function WorkspaceShell() {
     }
   };
 
-  const signedInLabel = store.user?.email || store.user?.displayName || null;
+  const signedInLabel = authSession.user?.email || authSession.user?.displayName || null;
   const shellClass = account.ext.reduceMotionMode ? 'motion-reduce' : '';
+
+  const authNoticeBanner =
+    authSession.signInError || authSession.signOutError || authSession.authListenerError ? (
+      <div
+        role="alert"
+        className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-4 sm:max-w-md z-50 rounded-2xl border border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] text-[var(--fm-danger-fg)] shadow-lg px-4 py-3 text-xs flex items-start justify-between gap-3"
+      >
+        <p className="leading-relaxed">
+          {authSession.authListenerError ||
+            authSession.signOutError ||
+            (lang === 'hi'
+              ? authSession.signInError?.userMessageHi
+              : authSession.signInError?.userMessage)}
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            authSession.clearSignInError();
+            authSession.clearSignOutError();
+          }}
+          aria-label="Dismiss authentication message"
+          className="shrink-0 p-0.5 rounded hover:bg-black/10"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+    ) : null;
 
   if (route.view === 'entry') {
     return (
@@ -199,7 +238,6 @@ function WorkspaceShell() {
           onEnterPharmacy={() => go({ view: 'pharmacy', section: 'home' })}
           onEnterPatient={() => go({ view: 'patient' })}
           onEnterClinic={() => go({ view: 'clinic' })}
-          onOpenAbout={() => go({ view: 'about' })}
         />
       </div>
     );
@@ -211,8 +249,10 @@ function WorkspaceShell() {
         <LandingPage
           lang={lang}
           isCloud={store.isCloud}
+          themeMode={themeMode}
           reduceMotion={account.ext.reduceMotionMode}
           onChangeLang={handleLanguageChange}
+          onChangeTheme={setThemeMode}
           onBackToWorkspaces={() => go({ view: 'entry' })}
           onEnterWorkspace={() => go({ view: 'pharmacy', section: 'home' })}
           onOpenRegistration={() => {
@@ -221,9 +261,10 @@ function WorkspaceShell() {
           }}
           onLogin={() => {
             go({ view: 'pharmacy', section: 'home' });
-            loginWithGoogle();
+            void authSession.signInWithGoogle();
           }}
         />
+        {authNoticeBanner}
       </div>
     );
   }
@@ -242,9 +283,10 @@ function WorkspaceShell() {
           onChangeLang={handleLanguageChange}
           onChangeTheme={setThemeMode}
           onBack={() => go({ view: 'entry' })}
-          onSignIn={() => loginWithGoogle()}
-          onSignOut={() => logoutUser()}
+          onSignIn={() => void authSession.signInWithGoogle()}
+          onSignOut={() => void authSession.signOutUser()}
         />
+        {authNoticeBanner}
       </div>
     );
   }
@@ -252,14 +294,16 @@ function WorkspaceShell() {
   if (route.view === 'clinic') {
     return (
       <div className={shellClass}>
-        <ClinicArrival
+        <ClinicWorkspace
           lang={lang}
+          themeMode={themeMode}
           reduceMotion={account.ext.reduceMotionMode}
-          authReady={store.authReady}
-          signedInLabel={signedInLabel}
+          authSession={authSession}
+          clinic={clinic}
+          requestedClinicId={route.clinicId}
           onChangeLang={handleLanguageChange}
+          onChangeTheme={setThemeMode}
           onBack={() => go({ view: 'entry' })}
-          onSignIn={() => loginWithGoogle()}
         />
       </div>
     );
@@ -270,7 +314,7 @@ function WorkspaceShell() {
       className={`min-h-screen bg-[var(--fm-bg)] text-[var(--fm-text)] flex flex-col ${shellClass}`}
     >
       {/* Top Bar: Deep Forest Botanical Header */}
-      <header className="sticky top-0 z-30 fm-glass-header text-[#FFFCF6] px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <header className="sticky top-0 z-30 fm-glass-header text-[#FFFCF6] px-4 sm:px-6 min-h-[64px] py-2 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 shrink-0">
           <button
             type="button"
@@ -306,7 +350,13 @@ function WorkspaceShell() {
           </span>
 
           <div className="hidden sm:block">
-            <ThemeSwitcher themeMode={themeMode} onChange={setThemeMode} lang={lang} compact />
+            <ThemeSwitcher
+              themeMode={themeMode}
+              onChange={setThemeMode}
+              lang={lang}
+              compact
+              tone="dark"
+            />
           </div>
 
           <NotificationPopover
@@ -338,8 +388,8 @@ function WorkspaceShell() {
             unreadCount={account.unreadCount}
             registrationStatus={account.ext.registrationStatus}
             onOpenSection={openAccountSection}
-            onSignIn={() => loginWithGoogle()}
-            onSignOut={() => logoutUser()}
+            onSignIn={() => void authSession.signInWithGoogle()}
+            onSignOut={() => void authSession.signOutUser()}
           />
         </div>
       </header>
@@ -354,7 +404,7 @@ function WorkspaceShell() {
 
         {/* Strict 6-Item Left Sidebar */}
         <aside
-          className={`fixed lg:static inset-y-0 left-0 z-40 w-[16rem] shrink-0 bg-[#FFFCF6] border-r border-[#DDD5C7] flex flex-col transition-transform duration-150 lg:translate-x-0 ${
+          className={`fixed lg:static inset-y-0 left-0 z-40 w-[16rem] max-w-[85vw] shrink-0 bg-[#FFFCF6] border-r border-[#DDD5C7] flex flex-col transition-transform duration-150 lg:translate-x-0 ${
             mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
           }`}
         >
@@ -399,16 +449,23 @@ function WorkspaceShell() {
             })}
           </nav>
 
-          <div className="p-4 border-t border-[#EAE3D7] text-xs text-[#5A6056]">
+          <div className="p-4 border-t border-[var(--fm-border)] space-y-3 text-xs text-[var(--fm-muted)]">
+            <div className="sm:hidden">
+              <p className="text-[0.6875rem] font-semibold uppercase tracking-wider text-[var(--fm-muted)] mb-1.5">
+                {lang === 'hi' ? 'थीम' : 'Theme'}
+              </p>
+              <ThemeSwitcher themeMode={themeMode} onChange={setThemeMode} lang={lang} />
+            </div>
             {store.isCloud ? (
               <span>{lang === 'hi' ? 'Google खाते से सिंक' : 'Synced to Google account'}</span>
             ) : (
               <button
                 type="button"
-                onClick={() => loginWithGoogle()}
-                className="text-[#315B4B] font-medium hover:underline"
+                disabled={authSession.signingIn}
+                onClick={() => void authSession.signInWithGoogle()}
+                className="text-[var(--fm-accent)] font-medium hover:underline disabled:opacity-60"
               >
-                {txt.signInSync} →
+                {authSession.signingIn ? (lang === 'hi' ? 'साइन इन हो रहा है…' : 'Signing in…') : `${txt.signInSync} →`}
               </button>
             )}
           </div>
@@ -537,11 +594,11 @@ function WorkspaceShell() {
         onResetDemo={store.resetDemoData}
         onSignIn={() => {
           setAccountModalOpen(false);
-          loginWithGoogle();
+          void authSession.signInWithGoogle();
         }}
         onSignOut={() => {
           setAccountModalOpen(false);
-          logoutUser();
+          void authSession.signOutUser();
         }}
       />
 
@@ -561,6 +618,8 @@ function WorkspaceShell() {
         supplierOrders={store.supplierOrders}
         onExecuteDraftAction={handleAssistantDraftAction}
       />
+
+      {authNoticeBanner}
     </div>
   );
 }

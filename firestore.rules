@@ -507,5 +507,772 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['participatingCount', 'totalAggregatedQty', 'status', 'bestQuotePrice', 'bestSupplierName', 'quotesSummary', 'updatedAt'])
         ));
     }
+    // 9. Clinic Workspace Helpers, Validation Blueprints & Master-Gated Collections
+    //    (Appended cleanly without altering Pharmacy, supplier, pool, or public rules.)
+    function isValidClinicDate(val) {
+      return val is string
+        && val.size() == 10
+        && (
+          // 31-day months: Jan, Mar, May, Jul, Aug, Oct, Dec
+          val.matches('^\\d{4}-(0[13578]|1[02])-(0[1-9]|[12]\\d|3[01])$')
+          // 30-day months: Apr, Jun, Sep, Nov
+          || val.matches('^\\d{4}-(0[469]|11)-(0[1-9]|[12]\\d|30)$')
+          // February 01..28
+          || val.matches('^\\d{4}-02-(0[1-9]|1\\d|2[0-8])$')
+          // February 29 (Gregorian leap year check)
+          || (
+            val.matches('^\\d{4}-02-29$')
+            && (
+              (int(val[0:4]) % 4 == 0 && int(val[0:4]) % 100 != 0)
+              || int(val[0:4]) % 400 == 0
+            )
+          )
+        );
+    }
+
+    function isValidClinicPin(val) {
+      return val is string && val.size() == 6 && val.matches('^\\d{6}$');
+    }
+
+    function isValidClinicEmail(val) {
+      return validStr(val, 4, 160) && val.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    function isValidClinicUnit(val) {
+      return val in ['strip', 'bottle', 'vial', 'ampoule', 'sachet', 'box', 'pack', 'unit'];
+    }
+
+    function isValidClinicPermissionList(perms) {
+      return perms is list
+        && perms.size() <= 10
+        && perms.toSet().size() == perms.size()
+        && perms.hasOnly([
+          'manage_clinic',
+          'manage_members',
+          'view_inventory',
+          'manage_inventory',
+          'dispense_stock',
+          'manage_requirements',
+          'approve_requirements',
+          'manage_orders',
+          'view_logs',
+          'export_reports'
+        ]);
+    }
+
+    function isValidClinicReqIdAt(ids, sz, idx) {
+      return sz <= idx || isValidId(ids[idx]);
+    }
+
+    function isValidClinicRequirementIdList(ids, sz) {
+      return ids is list
+        && sz <= 20
+        && ids.toSet().size() == sz
+        && isValidClinicReqIdAt(ids, sz, 0)
+        && isValidClinicReqIdAt(ids, sz, 1)
+        && isValidClinicReqIdAt(ids, sz, 2)
+        && isValidClinicReqIdAt(ids, sz, 3)
+        && isValidClinicReqIdAt(ids, sz, 4)
+        && isValidClinicReqIdAt(ids, sz, 5)
+        && isValidClinicReqIdAt(ids, sz, 6)
+        && isValidClinicReqIdAt(ids, sz, 7)
+        && isValidClinicReqIdAt(ids, sz, 8)
+        && isValidClinicReqIdAt(ids, sz, 9)
+        && isValidClinicReqIdAt(ids, sz, 10)
+        && isValidClinicReqIdAt(ids, sz, 11)
+        && isValidClinicReqIdAt(ids, sz, 12)
+        && isValidClinicReqIdAt(ids, sz, 13)
+        && isValidClinicReqIdAt(ids, sz, 14)
+        && isValidClinicReqIdAt(ids, sz, 15)
+        && isValidClinicReqIdAt(ids, sz, 16)
+        && isValidClinicReqIdAt(ids, sz, 17)
+        && isValidClinicReqIdAt(ids, sz, 18)
+        && isValidClinicReqIdAt(ids, sz, 19);
+    }
+
+    function isOptionalClinicStr(data, field, minLen, maxLen) {
+      return !(field in data) || validStr(data[field], minLen, maxLen);
+    }
+
+    function isOptionalClinicId(data, field) {
+      return !(field in data) || isValidId(data[field]);
+    }
+
+    function isOptionalClinicNum(data, field, minVal, maxVal) {
+      return !(field in data) || validNum(data[field], minVal, maxVal);
+    }
+
+    function isOptionalClinicDate(data, field) {
+      return !(field in data) || isValidClinicDate(data[field]);
+    }
+
+    function isOptionalClinicTimestamp(data, field) {
+      return !(field in data) || data[field] is timestamp;
+    }
+
+    function clinicDocPath(clinicId) {
+      return /databases/$(database)/documents/clinics/$(clinicId);
+    }
+
+    function clinicMemberPath(clinicId, uid) {
+      return /databases/$(database)/documents/clinics/$(clinicId)/members/$(uid);
+    }
+
+    function isClinicOwner(clinicId) {
+      return isSignedIn()
+        && exists(clinicDocPath(clinicId))
+        && get(clinicDocPath(clinicId)).data.ownerId == request.auth.uid;
+    }
+
+    function isClinicOwnerAfter(clinicId) {
+      return isSignedIn()
+        && existsAfter(clinicDocPath(clinicId))
+        && getAfter(clinicDocPath(clinicId)).data.ownerId == request.auth.uid;
+    }
+
+    function isActiveClinicMember(clinicId) {
+      return isSignedIn()
+        && exists(clinicMemberPath(clinicId, request.auth.uid))
+        && get(clinicMemberPath(clinicId, request.auth.uid)).data.active == true
+        && get(clinicMemberPath(clinicId, request.auth.uid)).data.clinicId == clinicId
+        && get(clinicMemberPath(clinicId, request.auth.uid)).data.uid == request.auth.uid;
+    }
+
+    function clinicMemberRole(clinicId) {
+      return get(clinicMemberPath(clinicId, request.auth.uid)).data.role;
+    }
+
+    function hasClinicPerm(clinicId, perm) {
+      return isClinicOwner(clinicId)
+        || (
+          isActiveClinicMember(clinicId)
+          && perm in get(clinicMemberPath(clinicId, request.auth.uid)).data.permissions
+        );
+    }
+
+    function canReadClinicInventory(clinicId) {
+      return isClinicOwner(clinicId)
+        || isAdmin()
+        || hasClinicPerm(clinicId, 'view_inventory')
+        || hasClinicPerm(clinicId, 'manage_inventory')
+        || hasClinicPerm(clinicId, 'dispense_stock');
+    }
+
+    function canManageClinicInventory(clinicId) {
+      return isClinicOwner(clinicId)
+        || isAdmin()
+        || (
+          hasClinicPerm(clinicId, 'manage_inventory')
+          && clinicMemberRole(clinicId) in ['owner', 'pharmacist', 'staff']
+        );
+    }
+
+    function canManageClinicOrders(clinicId) {
+      return isClinicOwner(clinicId)
+        || isAdmin()
+        || (
+          hasClinicPerm(clinicId, 'manage_orders')
+          && clinicMemberRole(clinicId) in ['owner', 'pharmacist', 'staff']
+        );
+    }
+
+    // Clinic Entity Validation Blueprints
+    function isValidClinicProfile(data, clinicId) {
+      return data.keys().hasAll(['ownerId', 'name', 'clinicType', 'registrationNo', 'gstExempt', 'address', 'city', 'phone', 'language', 'notificationsEnabled', 'expiryAlertDays', 'lowStockDefault', 'registrationStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'clinicType', 'specialty', 'registrationNo', 'gstin', 'gstExempt', 'address', 'city', 'state', 'pinCode', 'phone', 'email', 'language', 'notificationsEnabled', 'expiryAlertDays', 'lowStockDefault', 'registrationStatus', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId) && data.ownerId == clinicId
+        && validStr(data.name, 2, 140)
+        && data.clinicType in ['general', 'specialty', 'polyclinic', 'nursing_home', 'community_health']
+        && isOptionalClinicStr(data, 'specialty', 0, 100)
+        && validStr(data.registrationNo, 3, 60)
+        && isOptionalClinicStr(data, 'gstin', 5, 20)
+        && data.gstExempt is bool
+        && validStr(data.address, 3, 240)
+        && validStr(data.city, 2, 80)
+        && isOptionalClinicStr(data, 'state', 2, 80)
+        && (!('pinCode' in data) || isValidClinicPin(data.pinCode))
+        && validStr(data.phone, 6, 24)
+        && (!('email' in data) || isValidClinicEmail(data.email))
+        && data.language in ['en', 'hi']
+        && data.notificationsEnabled is bool
+        && validNum(data.expiryAlertDays, 1, 365)
+        && validNum(data.lowStockDefault, 0, 10000)
+        && data.registrationStatus in ['draft', 'submitted', 'verified']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClinicMember(data, clinicId, memberUid) {
+      return data.keys().hasAll(['clinicId', 'uid', 'ownerId', 'name', 'email', 'role', 'permissions', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['clinicId', 'uid', 'ownerId', 'name', 'email', 'phone', 'department', 'role', 'permissions', 'active', 'invitedByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.clinicId) && data.clinicId == clinicId
+        && isValidId(data.uid) && data.uid == memberUid
+        && isValidId(data.ownerId) && data.ownerId == clinicId
+        && validStr(data.name, 2, 100)
+        && isValidClinicEmail(data.email)
+        && isOptionalClinicStr(data, 'phone', 6, 24)
+        && isOptionalClinicStr(data, 'department', 1, 80)
+        && data.role in ['owner', 'doctor', 'nurse', 'pharmacist', 'staff']
+        && isValidClinicPermissionList(data.permissions)
+        && data.active is bool
+        && isOptionalClinicId(data, 'invitedByUid')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClinicMedicine(data, clinicId) {
+      return data.keys().hasAll(['clinicId', 'ownerId', 'brandName', 'composition', 'strength', 'dosageForm', 'unit', 'category', 'formularyStatus', 'minParLevel', 'currentQty', 'lastVerifiedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['clinicId', 'ownerId', 'brandName', 'composition', 'strength', 'dosageForm', 'packSize', 'manufacturer', 'barcode', 'unit', 'category', 'formularyStatus', 'storageCondition', 'rackLocation', 'minParLevel', 'currentQty', 'referenceMrp', 'lastVerifiedAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.clinicId) && data.clinicId == clinicId
+        && isValidId(data.ownerId) && data.ownerId == clinicId
+        && validStr(data.brandName, 1, 140)
+        && validStr(data.composition, 1, 200)
+        && validStr(data.strength, 1, 60)
+        && validStr(data.dosageForm, 1, 60)
+        && isOptionalClinicStr(data, 'packSize', 1, 60)
+        && isOptionalClinicStr(data, 'manufacturer', 1, 120)
+        && isOptionalClinicStr(data, 'barcode', 4, 40)
+        && isValidClinicUnit(data.unit)
+        && data.category in ['essential', 'opd', 'emergency', 'injectable', 'consumable', 'vaccine', 'other']
+        && data.formularyStatus in ['preferred', 'restricted', 'non_formulary', 'discontinued']
+        && (!('storageCondition' in data) || data.storageCondition in ['room_temp', 'cool_dry', 'refrigerated', 'controlled'])
+        && isOptionalClinicStr(data, 'rackLocation', 1, 60)
+        && validNum(data.minParLevel, 0, 1000000)
+        && validNum(data.currentQty, 0, 10000000)
+        && isOptionalClinicNum(data, 'referenceMrp', 0, 1000000)
+        && validStr(data.lastVerifiedAt, 4, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClinicBatch(data, clinicId) {
+      return data.keys().hasAll(['clinicId', 'ownerId', 'medicineId', 'brandName', 'batchNumber', 'expiryDate', 'quantity', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['clinicId', 'ownerId', 'medicineId', 'brandName', 'batchNumber', 'expiryDate', 'quantity', 'unitCost', 'mrp', 'supplierId', 'supplierName', 'orderId', 'receivedDate', 'department', 'status', 'notes', 'createdAt', 'updatedAt'])
+        && isValidId(data.clinicId) && data.clinicId == clinicId
+        && isValidId(data.ownerId) && data.ownerId == clinicId
+        && isValidId(data.medicineId)
+        && validStr(data.brandName, 1, 140)
+        && validStr(data.batchNumber, 1, 60)
+        && isValidClinicDate(data.expiryDate)
+        && validNum(data.quantity, 0, 10000000)
+        && isOptionalClinicNum(data, 'unitCost', 0, 1000000)
+        && isOptionalClinicNum(data, 'mrp', 0, 1000000)
+        && isOptionalClinicId(data, 'supplierId')
+        && isOptionalClinicStr(data, 'supplierName', 1, 120)
+        && isOptionalClinicId(data, 'orderId')
+        && isOptionalClinicDate(data, 'receivedDate')
+        && (!('receivedDate' in data) || data.expiryDate >= data.receivedDate)
+        && isOptionalClinicStr(data, 'department', 1, 80)
+        && data.status in ['active', 'near_expiry', 'quarantined', 'expired', 'depleted', 'returned']
+        && isOptionalClinicStr(data, 'notes', 0, 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClinicStockLog(data, clinicId) {
+      return data.keys().hasAll(['clinicId', 'ownerId', 'medicineId', 'brandName', 'batchNumber', 'actionType', 'deltaQty', 'reason', 'performedByUid', 'performedByName', 'createdAt'])
+        && data.keys().hasOnly(['clinicId', 'ownerId', 'medicineId', 'batchId', 'brandName', 'batchNumber', 'actionType', 'deltaQty', 'quantityAfter', 'department', 'referenceOrderId', 'referenceRequirementId', 'reason', 'performedByUid', 'performedByName', 'createdAt'])
+        && isValidId(data.clinicId) && data.clinicId == clinicId
+        && isValidId(data.ownerId) && data.ownerId == clinicId
+        && isValidId(data.medicineId)
+        && isOptionalClinicId(data, 'batchId')
+        && validStr(data.brandName, 1, 140)
+        && validStr(data.batchNumber, 1, 60)
+        && data.actionType in ['receive', 'dispense', 'transfer_in', 'transfer_out', 'return', 'damage', 'expiry_writeoff', 'correction']
+        && validNum(data.deltaQty, -1000000, 1000000) && data.deltaQty != 0
+        && isOptionalClinicNum(data, 'quantityAfter', 0, 10000000)
+        && isOptionalClinicStr(data, 'department', 1, 80)
+        && isOptionalClinicId(data, 'referenceOrderId')
+        && isOptionalClinicId(data, 'referenceRequirementId')
+        && validStr(data.reason, 1, 240)
+        && isValidId(data.performedByUid)
+        && validStr(data.performedByName, 1, 100)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidClinicRequirement(data, clinicId) {
+      return data.keys().hasAll(['clinicId', 'ownerId', 'medicineName', 'unit', 'department', 'requestedQty', 'urgency', 'status', 'requestedByUid', 'requestedByName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['clinicId', 'ownerId', 'medicineId', 'medicineName', 'composition', 'strength', 'unit', 'department', 'requestedQty', 'approvedQty', 'fulfilledQty', 'urgency', 'requiredByDate', 'status', 'requestedByUid', 'requestedByName', 'approvedByUid', 'linkedOrderId', 'notes', 'createdAt', 'updatedAt'])
+        && isValidId(data.clinicId) && data.clinicId == clinicId
+        && isValidId(data.ownerId) && data.ownerId == clinicId
+        && isOptionalClinicId(data, 'medicineId')
+        && validStr(data.medicineName, 1, 140)
+        && isOptionalClinicStr(data, 'composition', 1, 200)
+        && isOptionalClinicStr(data, 'strength', 1, 60)
+        && isValidClinicUnit(data.unit)
+        && validStr(data.department, 2, 80)
+        && validNum(data.requestedQty, 1, 1000000)
+        && isOptionalClinicNum(data, 'approvedQty', 0, 1000000)
+        && isOptionalClinicNum(data, 'fulfilledQty', 0, 1000000)
+        && data.urgency in ['routine', 'priority', 'urgent']
+        && isOptionalClinicDate(data, 'requiredByDate')
+        && data.status in ['draft', 'submitted', 'approved', 'ordered', 'fulfilled', 'cancelled']
+        && isValidId(data.requestedByUid)
+        && validStr(data.requestedByName, 1, 100)
+        && isOptionalClinicId(data, 'approvedByUid')
+        && isOptionalClinicId(data, 'linkedOrderId')
+        && isOptionalClinicStr(data, 'notes', 0, 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function clinicOrderPath(clinicId, orderId) {
+      return /databases/$(database)/documents/clinics/$(clinicId)/supplierOrders/$(orderId);
+    }
+
+    function isValidClinicOrderLineItemDoc(data, clinicId, orderId, lineItemId) {
+      return data.keys().hasAll(['id', 'clinicId', 'ownerId', 'orderId', 'medicineName', 'unit', 'orderedQty', 'receivedQty', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'clinicId', 'ownerId', 'orderId', 'medicineId', 'medicineName', 'strength', 'unit', 'orderedQty', 'receivedQty', 'unitCost', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && data.id == lineItemId
+        && isValidId(data.clinicId) && data.clinicId == clinicId
+        && isValidId(data.ownerId) && data.ownerId == clinicId
+        && isValidId(data.orderId) && data.orderId == orderId
+        && isOptionalClinicId(data, 'medicineId')
+        && validStr(data.medicineName, 1, 140)
+        && isOptionalClinicStr(data, 'strength', 1, 60)
+        && isValidClinicUnit(data.unit)
+        && validNum(data.orderedQty, 1, 1000000)
+        && validNum(data.receivedQty, 0, data.orderedQty)
+        && isOptionalClinicNum(data, 'unitCost', 0, 1000000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClinicSupplierOrder(data, clinicId) {
+      return data.keys().hasAll(['clinicId', 'ownerId', 'supplierId', 'supplierName', 'orderNumber', 'itemsSummary', 'lineItemCount', 'requirementIds', 'totalOrderedQty', 'totalReceivedQty', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['clinicId', 'ownerId', 'supplierId', 'supplierName', 'orderNumber', 'itemsSummary', 'lineItemCount', 'requirementIds', 'totalOrderedQty', 'totalReceivedQty', 'totalAmount', 'expectedDeliveryDate', 'deliveredAt', 'invoiceNumber', 'status', 'disputeStatus', 'disputeReason', 'disputeNotes', 'createdByUid', 'receivedByUid', 'notes', 'createdAt', 'updatedAt'])
+        && isValidId(data.clinicId) && data.clinicId == clinicId
+        && isValidId(data.ownerId) && data.ownerId == clinicId
+        && isValidId(data.supplierId)
+        && validStr(data.supplierName, 1, 120)
+        && validStr(data.orderNumber, 2, 60)
+        && validStr(data.itemsSummary, 2, 240)
+        && data.lineItemCount is int && data.lineItemCount >= 0 && data.lineItemCount <= 500
+        && isValidClinicRequirementIdList(data.requirementIds, data.requirementIds.size())
+        && validNum(data.totalOrderedQty, 0, 10000000)
+        && validNum(data.totalReceivedQty, 0, data.totalOrderedQty)
+        && (data.status == 'draft' || data.status == 'cancelled' || (data.lineItemCount >= 1 && data.totalOrderedQty >= 1))
+        && isOptionalClinicNum(data, 'totalAmount', 0, 100000000)
+        && isOptionalClinicDate(data, 'expectedDeliveryDate')
+        && isOptionalClinicTimestamp(data, 'deliveredAt')
+        && isOptionalClinicStr(data, 'invoiceNumber', 1, 80)
+        && data.status in ['draft', 'ordered', 'partially_received', 'delivered', 'disputed', 'cancelled']
+        && (!('disputeStatus' in data) || data.disputeStatus in ['none', 'open', 'under_review', 'resolved'])
+        && isOptionalClinicStr(data, 'disputeReason', 0, 300)
+        && isOptionalClinicStr(data, 'disputeNotes', 0, 300)
+        && isValidId(data.createdByUid)
+        && isOptionalClinicId(data, 'receivedByUid')
+        && isOptionalClinicStr(data, 'notes', 0, 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Clinic Workspace Collections (strictly isolated from Pharmacy)
+    match /clinics/{clinicId} {
+      allow get: if isSignedIn() && isValidId(clinicId) && (
+        clinicId == request.auth.uid
+        || (resource != null && existing().ownerId == request.auth.uid)
+        || isActiveClinicMember(clinicId)
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() && isValidId(clinicId)
+        && clinicId == request.auth.uid
+        && isValidClinicProfile(incoming(), clinicId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().registrationStatus in ['draft', 'submitted']
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        // Enforce atomic bootstrap of the owner's UID-keyed member document.
+        && existsAfter(clinicMemberPath(clinicId, request.auth.uid))
+        && getAfter(clinicMemberPath(clinicId, request.auth.uid)).data.uid == request.auth.uid
+        && getAfter(clinicMemberPath(clinicId, request.auth.uid)).data.clinicId == clinicId
+        && getAfter(clinicMemberPath(clinicId, request.auth.uid)).data.ownerId == request.auth.uid
+        && getAfter(clinicMemberPath(clinicId, request.auth.uid)).data.role == 'owner'
+        && getAfter(clinicMemberPath(clinicId, request.auth.uid)).data.active == true;
+      allow update: if isVerifiedUser() && isValidId(clinicId)
+        && isValidClinicProfile(incoming(), clinicId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Admin verification / registration status update
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['registrationStatus', 'updatedAt']))
+          // Action: Owner or explicitly permitted manager updating profile (never self-verifying or downgrading verified)
+          || (
+            (existing().ownerId == request.auth.uid || hasClinicPerm(clinicId, 'manage_clinic'))
+            && (
+              incoming().registrationStatus == existing().registrationStatus
+              || (
+                existing().registrationStatus in ['draft', 'submitted']
+                && incoming().registrationStatus in ['draft', 'submitted']
+              )
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'clinicType', 'specialty', 'registrationNo', 'gstin', 'gstExempt', 'address', 'city', 'state', 'pinCode', 'phone', 'email', 'language', 'notificationsEnabled', 'expiryAlertDays', 'lowStockDefault', 'registrationStatus', 'updatedAt'])
+          )
+        );
+
+      // UID-keyed clinic members (document ID MUST equal Firebase Auth UID)
+      match /members/{memberUid} {
+        allow get: if isSignedIn() && isValidId(clinicId) && isValidId(memberUid) && (
+          isClinicOwner(clinicId)
+          || memberUid == request.auth.uid
+          || isAdmin()
+        );
+        allow list: if isSignedIn() && (isClinicOwner(clinicId) || isAdmin());
+        allow create: if isVerifiedUser() && isValidId(clinicId) && isValidId(memberUid)
+          && isValidClinicMember(incoming(), clinicId, memberUid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            // Branch 1: Atomic initial owner membership during Clinic creation
+            (
+              memberUid == request.auth.uid
+              && incoming().role == 'owner'
+              && incoming().active == true
+              && 'manage_clinic' in incoming().permissions
+              && 'manage_members' in incoming().permissions
+              && isClinicOwnerAfter(clinicId)
+            )
+            // Branch 2: Clinic owner or admin adding non-owner staff/clinical member
+            || (
+              (isClinicOwner(clinicId) || isAdmin())
+              && incoming().role != 'owner'
+              && (!('invitedByUid' in incoming()) || incoming().invitedByUid == request.auth.uid)
+            )
+          );
+        allow update: if isVerifiedUser() && isValidId(clinicId) && isValidId(memberUid)
+          && isValidClinicMember(incoming(), clinicId, memberUid)
+          && incoming().clinicId == existing().clinicId
+          && incoming().uid == existing().uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isClinicOwner(clinicId) || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'department', 'role', 'permissions', 'active', 'updatedAt'])
+          && (
+            isAdmin()
+            // Prevent owner from locking themselves out or promoting another member to owner
+            || (
+              (
+                memberUid == existing().ownerId
+                && incoming().role == 'owner'
+                && incoming().active == true
+                && 'manage_clinic' in incoming().permissions
+                && 'manage_members' in incoming().permissions
+              )
+              || (
+                memberUid != existing().ownerId
+                && incoming().role != 'owner'
+              )
+            )
+          );
+        allow delete: if isVerifiedUser() && isValidId(clinicId) && isValidId(memberUid) && (
+          isAdmin()
+          || (isClinicOwner(clinicId) && memberUid != request.auth.uid)
+        );
+      }
+
+      // Internal clinic dispensary medicines (never published to publicAvailability)
+      match /medicines/{medicineId} {
+        allow get: if isSignedIn() && isValidId(clinicId) && isValidId(medicineId) && canReadClinicInventory(clinicId);
+        allow list: if isSignedIn() && existing().clinicId == clinicId && canReadClinicInventory(clinicId);
+        allow create: if isVerifiedUser() && isValidId(clinicId) && isValidId(medicineId)
+          && isValidClinicMedicine(incoming(), clinicId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canManageClinicInventory(clinicId);
+        allow update: if isVerifiedUser() && isValidId(clinicId) && isValidId(medicineId)
+          && isValidClinicMedicine(incoming(), clinicId)
+          && incoming().clinicId == existing().clinicId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Full catalogue/stock update by owner, admin, or authorised pharmacist/staff
+            (
+              canManageClinicInventory(clinicId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['brandName', 'composition', 'strength', 'dosageForm', 'packSize', 'manufacturer', 'barcode', 'unit', 'category', 'formularyStatus', 'storageCondition', 'rackLocation', 'minParLevel', 'currentQty', 'referenceMrp', 'lastVerifiedAt', 'updatedAt'])
+            )
+            // Action: Dispense quantity deduction by member with explicit dispense_stock permission
+            || (
+              hasClinicPerm(clinicId, 'dispense_stock')
+              && incoming().currentQty <= existing().currentQty
+              && incoming().diff(existing()).affectedKeys().hasOnly(['currentQty', 'lastVerifiedAt', 'updatedAt'])
+            )
+          );
+        allow delete: if isVerifiedUser() && isValidId(clinicId) && isValidId(medicineId) && (isClinicOwner(clinicId) || isAdmin());
+      }
+
+      // Batch-level dispensary quantities, strict ISO expiry dates, and optional unit costs
+      match /batches/{batchId} {
+        allow get: if isSignedIn() && isValidId(clinicId) && isValidId(batchId) && canReadClinicInventory(clinicId);
+        allow list: if isSignedIn() && existing().clinicId == clinicId && canReadClinicInventory(clinicId);
+        allow create: if isVerifiedUser() && isValidId(clinicId) && isValidId(batchId)
+          && isValidClinicBatch(incoming(), clinicId)
+          && exists(/databases/$(database)/documents/clinics/$(clinicId)/medicines/$(incoming().medicineId))
+          && (!('supplierId' in incoming()) || exists(/databases/$(database)/documents/suppliers/$(incoming().supplierId)))
+          && (!('orderId' in incoming()) || exists(/databases/$(database)/documents/clinics/$(clinicId)/supplierOrders/$(incoming().orderId)))
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canManageClinicInventory(clinicId);
+        allow update: if isVerifiedUser() && isValidId(clinicId) && isValidId(batchId)
+          && isValidClinicBatch(incoming(), clinicId)
+          && incoming().clinicId == existing().clinicId
+          && incoming().ownerId == existing().ownerId
+          && incoming().medicineId == existing().medicineId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (existing().status != 'expired' || isAdmin())
+          && (
+            // Action: Batch management by owner, admin, or authorised pharmacist/staff (never doctor/nurse)
+            (
+              canManageClinicInventory(clinicId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'unitCost', 'mrp', 'expiryDate', 'supplierId', 'supplierName', 'orderId', 'receivedDate', 'department', 'status', 'notes', 'updatedAt'])
+            )
+            // Action: Dispense quantity deduction by member with explicit dispense_stock permission
+            || (
+              hasClinicPerm(clinicId, 'dispense_stock')
+              && existing().status in ['active', 'near_expiry']
+              && incoming().quantity <= existing().quantity
+              && incoming().status in ['active', 'near_expiry', 'depleted']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'status', 'updatedAt'])
+            )
+          );
+        allow delete: if isVerifiedUser() && isValidId(clinicId) && isValidId(batchId) && (isClinicOwner(clinicId) || isAdmin());
+      }
+
+      // Immutable append-only stock movement ledger (update and delete strictly denied)
+      match /stockLogs/{logId} {
+        allow get: if isSignedIn() && isValidId(clinicId) && isValidId(logId) && (
+          isClinicOwner(clinicId)
+          || isAdmin()
+          || hasClinicPerm(clinicId, 'view_logs')
+          || hasClinicPerm(clinicId, 'manage_inventory')
+        );
+        allow list: if isSignedIn() && existing().clinicId == clinicId && (
+          isClinicOwner(clinicId)
+          || isAdmin()
+          || hasClinicPerm(clinicId, 'view_logs')
+          || hasClinicPerm(clinicId, 'manage_inventory')
+        );
+        allow create: if isVerifiedUser() && isValidId(clinicId) && isValidId(logId)
+          && isValidClinicStockLog(incoming(), clinicId)
+          && existsAfter(/databases/$(database)/documents/clinics/$(clinicId)/medicines/$(incoming().medicineId))
+          && incoming().performedByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && (
+            (incoming().actionType == 'dispense' && incoming().deltaQty < 0 && (isClinicOwner(clinicId) || isAdmin() || hasClinicPerm(clinicId, 'dispense_stock')))
+            || (
+              incoming().actionType != 'dispense'
+              && (!(incoming().actionType in ['receive', 'transfer_in']) || incoming().deltaQty > 0)
+              && (!(incoming().actionType in ['transfer_out', 'damage', 'expiry_writeoff']) || incoming().deltaQty < 0)
+              && canManageClinicInventory(clinicId)
+            )
+          );
+      }
+
+      // Internal clinic department medicine requisitions
+      match /requirements/{requirementId} {
+        allow get: if isSignedIn() && isValidId(clinicId) && isValidId(requirementId) && (
+          isClinicOwner(clinicId)
+          || isAdmin()
+          || hasClinicPerm(clinicId, 'manage_requirements')
+          || hasClinicPerm(clinicId, 'approve_requirements')
+          || hasClinicPerm(clinicId, 'view_inventory')
+          || (isActiveClinicMember(clinicId) && resource != null && existing().requestedByUid == request.auth.uid)
+        );
+        allow list: if isSignedIn() && existing().clinicId == clinicId && (
+          isClinicOwner(clinicId)
+          || isAdmin()
+          || hasClinicPerm(clinicId, 'manage_requirements')
+          || hasClinicPerm(clinicId, 'approve_requirements')
+          || hasClinicPerm(clinicId, 'view_inventory')
+          || (isActiveClinicMember(clinicId) && existing().requestedByUid == request.auth.uid)
+        );
+        allow create: if isVerifiedUser() && isValidId(clinicId) && isValidId(requirementId)
+          && isValidClinicRequirement(incoming(), clinicId)
+          && incoming().requestedByUid == request.auth.uid
+          && incoming().status in ['draft', 'submitted']
+          && !('approvedByUid' in incoming())
+          && !('approvedQty' in incoming())
+          && !('fulfilledQty' in incoming())
+          && !('linkedOrderId' in incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isClinicOwner(clinicId) || isAdmin() || hasClinicPerm(clinicId, 'manage_requirements'));
+        allow update: if isVerifiedUser() && isValidId(clinicId) && isValidId(requirementId)
+          && isValidClinicRequirement(incoming(), clinicId)
+          && incoming().clinicId == existing().clinicId
+          && incoming().ownerId == existing().ownerId
+          && incoming().requestedByUid == existing().requestedByUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isAdmin() || !(existing().status in ['fulfilled', 'cancelled']))
+          && (
+            // Action: Requester/owner editing draft or submitted requisition
+            (
+              (isClinicOwner(clinicId) || isAdmin() || (hasClinicPerm(clinicId, 'manage_requirements') && existing().requestedByUid == request.auth.uid))
+              && existing().status in ['draft', 'submitted']
+              && incoming().status in ['draft', 'submitted', 'cancelled']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['medicineName', 'composition', 'strength', 'unit', 'department', 'requestedQty', 'urgency', 'requiredByDate', 'status', 'notes', 'updatedAt'])
+            )
+            // Action: Approver approving submitted requisition or cancelling open requisition
+            || (
+              (isClinicOwner(clinicId) || isAdmin() || hasClinicPerm(clinicId, 'approve_requirements'))
+              && (
+                (existing().status == 'submitted' && incoming().status == 'approved' && 'approvedByUid' in incoming() && incoming().approvedByUid == request.auth.uid)
+                || (existing().status in ['draft', 'submitted', 'approved'] && incoming().status == 'cancelled' && (!('approvedByUid' in incoming()) || incoming().approvedByUid == request.auth.uid))
+              )
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedQty', 'approvedByUid', 'notes', 'updatedAt'])
+            )
+            // Action: Order / fulfilment progression by authorised orders manager (strictly after approval)
+            || (
+              canManageClinicOrders(clinicId)
+              && (
+                (existing().status == 'approved' && incoming().status == 'ordered')
+                || (existing().status in ['approved', 'ordered'] && incoming().status in ['fulfilled', 'cancelled'])
+              )
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'fulfilledQty', 'linkedOrderId', 'notes', 'updatedAt'])
+            )
+          );
+        allow delete: if isVerifiedUser() && isValidId(clinicId) && isValidId(requirementId) && (
+          isAdmin()
+          || (isClinicOwner(clinicId) && existing().status == 'draft')
+        );
+      }
+
+      // Clinic purchase orders referencing shared /suppliers/{supplierId}
+      match /supplierOrders/{orderId} {
+        allow get: if isSignedIn() && isValidId(clinicId) && isValidId(orderId) && (
+          isClinicOwner(clinicId)
+          || isAdmin()
+          || hasClinicPerm(clinicId, 'manage_orders')
+          || hasClinicPerm(clinicId, 'view_inventory')
+        );
+        allow list: if isSignedIn() && existing().clinicId == clinicId && (
+          isClinicOwner(clinicId)
+          || isAdmin()
+          || hasClinicPerm(clinicId, 'manage_orders')
+          || hasClinicPerm(clinicId, 'view_inventory')
+        );
+        allow create: if isVerifiedUser() && isValidId(clinicId) && isValidId(orderId)
+          && isValidClinicSupplierOrder(incoming(), clinicId)
+          && exists(/databases/$(database)/documents/suppliers/$(incoming().supplierId))
+          && incoming().createdByUid == request.auth.uid
+          && incoming().status in ['draft', 'ordered']
+          && (!('disputeStatus' in incoming()) || incoming().disputeStatus == 'none')
+          && incoming().totalReceivedQty == 0
+          && !('deliveredAt' in incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canManageClinicOrders(clinicId);
+        allow update: if isVerifiedUser() && isValidId(clinicId) && isValidId(orderId)
+          && isValidClinicSupplierOrder(incoming(), clinicId)
+          && incoming().clinicId == existing().clinicId
+          && incoming().ownerId == existing().ownerId
+          && incoming().supplierId == existing().supplierId
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isAdmin() || !(existing().status in ['delivered', 'cancelled']))
+          && canManageClinicOrders(clinicId)
+          && (
+            // Action: Draft/order edits prior to delivery
+            (
+              existing().status in ['draft', 'ordered']
+              && incoming().status in ['draft', 'ordered', 'cancelled']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['supplierName', 'itemsSummary', 'lineItemCount', 'requirementIds', 'totalOrderedQty', 'totalAmount', 'expectedDeliveryDate', 'invoiceNumber', 'status', 'notes', 'updatedAt'])
+            )
+            // Action: Partial or full receipt confirmation (delivered requires full received qty + server timestamp)
+            || (
+              existing().status in ['ordered', 'partially_received', 'disputed']
+              && incoming().status in ['partially_received', 'delivered']
+              && incoming().totalReceivedQty >= existing().totalReceivedQty
+              && incoming().totalReceivedQty <= existing().totalOrderedQty
+              && (!('receivedByUid' in incoming()) || incoming().receivedByUid == request.auth.uid)
+              && (
+                incoming().status != 'delivered'
+                || (
+                  incoming().totalReceivedQty == existing().totalOrderedQty
+                  && 'deliveredAt' in incoming()
+                  && incoming().deliveredAt == request.time
+                )
+              )
+              && incoming().diff(existing()).affectedKeys().hasOnly(['totalReceivedQty', 'status', 'deliveredAt', 'invoiceNumber', 'receivedByUid', 'notes', 'updatedAt'])
+            )
+            // Action: Raising or updating a delivery dispute (delivered status requires receipt branch)
+            || (
+              existing().status in ['ordered', 'partially_received', 'disputed']
+              && incoming().status in ['disputed', 'ordered', 'partially_received', 'cancelled']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'disputeStatus', 'disputeReason', 'disputeNotes', 'notes', 'updatedAt'])
+            )
+          );
+        allow delete: if isVerifiedUser() && isValidId(clinicId) && isValidId(orderId) && (
+          isAdmin()
+          || (isClinicOwner(clinicId) && existing().status == 'draft')
+        );
+
+        // Purchase order line items subcollection (replaces embedded lineItems array)
+        match /lineItems/{lineItemId} {
+          allow get: if isSignedIn() && isValidId(clinicId) && isValidId(orderId) && isValidId(lineItemId) && (
+            isClinicOwner(clinicId)
+            || isAdmin()
+            || hasClinicPerm(clinicId, 'manage_orders')
+            || hasClinicPerm(clinicId, 'view_inventory')
+          );
+          allow list: if isSignedIn()
+            && existing().clinicId == clinicId
+            && existing().orderId == orderId
+            && (
+              isClinicOwner(clinicId)
+              || isAdmin()
+              || hasClinicPerm(clinicId, 'manage_orders')
+              || hasClinicPerm(clinicId, 'view_inventory')
+            );
+          allow create: if isVerifiedUser() && isValidId(clinicId) && isValidId(orderId) && isValidId(lineItemId)
+            && isValidClinicOrderLineItemDoc(incoming(), clinicId, orderId, lineItemId)
+            && incoming().receivedQty == 0
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            && existsAfter(clinicOrderPath(clinicId, orderId))
+            && getAfter(clinicOrderPath(clinicId, orderId)).data.status in ['draft', 'ordered']
+            && (!('medicineId' in incoming()) || existsAfter(/databases/$(database)/documents/clinics/$(clinicId)/medicines/$(incoming().medicineId)))
+            && canManageClinicOrders(clinicId);
+          allow update: if isVerifiedUser() && isValidId(clinicId) && isValidId(orderId) && isValidId(lineItemId)
+            && isValidClinicOrderLineItemDoc(incoming(), clinicId, orderId, lineItemId)
+            && incoming().id == existing().id
+            && incoming().clinicId == existing().clinicId
+            && incoming().ownerId == existing().ownerId
+            && incoming().orderId == existing().orderId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && exists(clinicOrderPath(clinicId, orderId))
+            && (isAdmin() || !(get(clinicOrderPath(clinicId, orderId)).data.status in ['delivered', 'cancelled']))
+            && canManageClinicOrders(clinicId)
+            && (
+              // Action: Editing line details prior to receipt while parent order is draft/ordered
+              (
+                get(clinicOrderPath(clinicId, orderId)).data.status in ['draft', 'ordered']
+                && existing().receivedQty == 0
+                && (!('medicineId' in incoming()) || existsAfter(/databases/$(database)/documents/clinics/$(clinicId)/medicines/$(incoming().medicineId)))
+                && incoming().diff(existing()).affectedKeys().hasOnly(['medicineId', 'medicineName', 'strength', 'unit', 'orderedQty', 'unitCost', 'updatedAt'])
+              )
+              // Action: Recording partial or full delivery receipt (cumulative receivedQty never decreases)
+              || (
+                get(clinicOrderPath(clinicId, orderId)).data.status in ['ordered', 'partially_received', 'disputed']
+                && incoming().receivedQty >= existing().receivedQty
+                && incoming().diff(existing()).affectedKeys().hasOnly(['receivedQty', 'updatedAt'])
+              )
+            );
+          allow delete: if isVerifiedUser() && isValidId(clinicId) && isValidId(orderId) && isValidId(lineItemId)
+            && exists(clinicOrderPath(clinicId, orderId))
+            && (
+              isAdmin()
+              || (isClinicOwner(clinicId) && get(clinicOrderPath(clinicId, orderId)).data.status == 'draft')
+            );
+        }
+      }
+    }
   }
 }

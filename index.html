@@ -9,6 +9,35 @@
     <meta property="og:description" content="Medicine stock, invoice capture, expiry rescue, fair supplier discovery, and collective procurement platform for small pharmacies in India." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#F3EDE2" />
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('fairmeds_theme_mode');
+          if (mode !== 'light' && mode !== 'dark' && mode !== 'system') {
+            mode = 'system';
+          }
+          var prefersDark =
+            window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var resolved = mode === 'system' ? (prefersDark ? 'dark' : 'light') : mode;
+          var root = document.documentElement;
+          root.setAttribute('data-theme', resolved);
+          root.style.colorScheme = resolved;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) {
+            meta.setAttribute('content', resolved === 'dark' ? '#121915' : '#F3EDE2');
+          }
+
+          var scale = localStorage.getItem('fairmeds_font_scale');
+          var pxMap = { smaller: 16, default: 18, larger: 20 };
+          if (scale !== 'smaller' && scale !== 'default' && scale !== 'larger') {
+            scale = 'default';
+          }
+          root.setAttribute('data-font-scale', scale);
+          root.style.fontSize = pxMap[scale] + 'px';
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />

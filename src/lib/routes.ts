@@ -5,7 +5,7 @@ export type AppRoute =
   | { view: 'about' }
   | { view: 'pharmacy'; section: WorkspaceSection }
   | { view: 'patient' }
-  | { view: 'clinic' };
+  | { view: 'clinic'; clinicId?: string };
 
 const SECTION_TO_SLUG: Record<WorkspaceSection, string> = {
   home: '',
@@ -31,7 +31,10 @@ export function parseRoute(pathname: string): AppRoute {
   if (!head) return { view: 'entry' };
   if (head === 'about') return { view: 'about' };
   if (head === 'patient') return { view: 'patient' };
-  if (head === 'clinic') return { view: 'clinic' };
+  if (head === 'clinic') {
+    const rawClinicId = parts[1];
+    return rawClinicId ? { view: 'clinic', clinicId: decodeURIComponent(rawClinicId) } : { view: 'clinic' };
+  }
   if (head === 'pharmacy') {
     const slug = parts[1] || '';
     return { view: 'pharmacy', section: SLUG_TO_SECTION[slug] || 'home' };
@@ -43,7 +46,9 @@ export function hrefFor(route: AppRoute): string {
   if (route.view === 'entry') return '/';
   if (route.view === 'about') return '/about';
   if (route.view === 'patient') return '/patient';
-  if (route.view === 'clinic') return '/clinic';
+  if (route.view === 'clinic') {
+    return route.clinicId ? `/clinic/${encodeURIComponent(route.clinicId)}` : '/clinic';
+  }
   const slug = SECTION_TO_SLUG[route.section];
   return slug ? `/pharmacy/${slug}` : '/pharmacy';
 }

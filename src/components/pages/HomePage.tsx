@@ -241,22 +241,22 @@ export const HomePage: React.FC<HomePageProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('reports')}
-            className="text-left border border-[#A7B5A0] hover:border-[#315B4B] rounded-2xl p-4 space-y-2.5 shadow-[0_6px_20px_-10px_rgba(36,69,54,0.22)] transition-all hover:-translate-y-0.5"
+            className="text-left border border-[var(--fm-success-border)] hover:border-[var(--fm-accent)] rounded-2xl p-4 space-y-2.5 shadow-[var(--fm-shadow)] transition-all hover:-translate-y-0.5"
             style={{
               background:
-                'linear-gradient(150deg, rgba(167,181,160,0.34) 0%, rgba(208,177,123,0.22) 100%)',
+                'linear-gradient(150deg, var(--fm-success-bg) 0%, var(--fm-warn-bg) 100%)',
             }}
           >
             <div className="flex items-center justify-between">
-              <p className="text-xs text-[#244536] font-semibold">{txt.valueSaved}</p>
-              <span className="w-7 h-7 rounded-lg bg-[#FFFCF6]/75 flex items-center justify-center">
-                <Sparkles className="w-3.5 h-3.5 text-[#315B4B]" />
+              <p className="text-xs text-[var(--fm-heading)] font-semibold">{txt.valueSaved}</p>
+              <span className="w-7 h-7 rounded-lg bg-[var(--fm-surface)] border border-[var(--fm-border)] flex items-center justify-center">
+                <Sparkles className="w-3.5 h-3.5 text-[var(--fm-accent)]" />
               </span>
             </div>
-            <p className="text-2xl font-semibold text-[#244536] tabular-nums">
+            <p className="text-2xl font-semibold text-[var(--fm-heading)] tabular-nums">
               ₹{Math.round(actualSavedValue).toLocaleString('en-IN')}
             </p>
-            <p className="text-[0.6875rem] text-[#315B4B] font-medium flex items-center gap-1">
+            <p className="text-[0.6875rem] text-[var(--fm-accent)] font-medium flex items-center gap-1">
               <ShieldCheck className="w-3 h-3" />
               <span>{lang === 'hi' ? 'एक्सपायरी से बचाया मूल्य' : 'Rescued shelf value'}</span>
             </p>
@@ -266,9 +266,9 @@ export const HomePage: React.FC<HomePageProps> = ({
 
       {/* Important Alerts Only */}
       <section className="fm-card rounded-2xl divide-y divide-[#EAE3D7] overflow-hidden">
-        <div className="px-5 py-4 bg-gradient-to-r from-[#FFFCF6] to-[#F3EDE2]/65 flex items-center justify-between">
-          <h2 className="text-base font-semibold text-[#244536]">{txt.importantAlerts}</h2>
-          <span className="text-xs font-mono font-medium px-2.5 py-0.5 rounded-full bg-[#EAE3D7] text-[#30342F] tabular-nums">
+        <div className="px-5 py-4 bg-[var(--fm-surface-alt)] flex items-center justify-between">
+          <h2 className="text-base font-semibold text-[var(--fm-heading)]">{txt.importantAlerts}</h2>
+          <span className="text-xs font-mono font-medium px-2.5 py-0.5 rounded-full bg-[var(--fm-surface)] border border-[var(--fm-border)] text-[var(--fm-text)] tabular-nums">
             {expiringBatches.length + lowStockItems.length + pendingInvoices.length + readyPools.length}{' '}
             {lang === 'hi' ? 'अलर्ट' : 'items'}
           </span>

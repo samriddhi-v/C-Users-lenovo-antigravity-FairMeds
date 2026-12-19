@@ -8,6 +8,7 @@ interface ThemeSwitcherProps {
   onChange: (next: ThemeMode) => void;
   lang: Language;
   compact?: boolean;
+  tone?: 'light' | 'dark';
 }
 
 export const ThemeSwitcher: React.FC<ThemeSwitcherProps> = ({
@@ -15,8 +16,10 @@ export const ThemeSwitcher: React.FC<ThemeSwitcherProps> = ({
   onChange,
   lang,
   compact = false,
+  tone = 'light',
 }) => {
   const hi = lang === 'hi';
+  const isDarkTone = tone === 'dark';
   const options: Array<{
     id: ThemeMode;
     label: string;
@@ -31,7 +34,11 @@ export const ThemeSwitcher: React.FC<ThemeSwitcherProps> = ({
     <div
       role="group"
       aria-label={hi ? 'थीम चुनें' : 'Theme mode'}
-      className="inline-flex items-center p-0.5 rounded-lg border border-[var(--fm-border-strong)] bg-[var(--fm-surface-alt)]"
+      className={`inline-flex items-center p-0.5 rounded-lg border ${
+        isDarkTone
+          ? 'border-[#FFFCF6]/20 bg-[#173024]/55'
+          : 'border-[var(--fm-border-strong)] bg-[var(--fm-surface-alt)]'
+      }`}
     >
       {options.map(({ id, label, icon: Icon }) => {
         const active = themeMode === id;
@@ -41,11 +48,16 @@ export const ThemeSwitcher: React.FC<ThemeSwitcherProps> = ({
             type="button"
             onClick={() => onChange(id)}
             title={label}
+            aria-label={label}
             aria-pressed={active}
             className={`fm-focus min-h-[32px] ${
               compact ? 'px-2' : 'px-2.5'
             } py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-              active
+              isDarkTone
+                ? active
+                  ? 'bg-[#FFFCF6] text-[#244536] shadow-xs'
+                  : 'text-[#E3ECE5] hover:text-[#FFFCF6] hover:bg-[#FFFCF6]/12'
+                : active
                 ? 'bg-[var(--fm-surface)] text-[var(--fm-heading)] shadow-xs'
                 : 'text-[var(--fm-muted)] hover:text-[var(--fm-text)]'
             }`}

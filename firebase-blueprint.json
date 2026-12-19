@@ -249,6 +249,214 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["medicineName", "composition", "strength", "participatingCount", "thresholdCount", "totalAggregatedQty", "status", "baselineUnitPrice", "bestQuotePrice", "bestSupplierName", "quotesSummary", "isPublic", "ownerId", "updatedAt"]
+    },
+    "ClinicProfile": {
+      "title": "ClinicProfile",
+      "description": "Clinic tenant profile, registration details, and alert preferences. Document ID {clinicId} equals the creating owner Firebase UID in C1-A. ownerId and createdAt are immutable after creation.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Immutable Firebase Auth UID of the clinic owner; must equal request.auth.uid on create." },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "clinicType": { "type": "string", "enum": ["general", "specialty", "polyclinic", "nursing_home", "community_health"] },
+        "specialty": { "type": "string", "minLength": 0, "maxLength": 100, "description": "Optional clinical specialty (e.g., Paediatrics, Dental)." },
+        "registrationNo": { "type": "string", "minLength": 3, "maxLength": 60, "description": "Clinical Establishment registration or facility drug licence number." },
+        "gstin": { "type": "string", "minLength": 5, "maxLength": 20, "description": "Optional GSTIN when gstExempt is false." },
+        "gstExempt": { "type": "boolean" },
+        "address": { "type": "string", "minLength": 3, "maxLength": 240 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "state": { "type": "string", "minLength": 2, "maxLength": 80, "description": "Optional state name." },
+        "pinCode": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^\\d{6}$", "description": "Optional 6-digit Indian PIN code." },
+        "phone": { "type": "string", "minLength": 6, "maxLength": 24 },
+        "email": { "type": "string", "format": "email", "minLength": 4, "maxLength": 160, "description": "Optional clinic contact email (PII: owner/member read only)." },
+        "language": { "type": "string", "enum": ["en", "hi"], "description": "Reuses shared Language enum." },
+        "notificationsEnabled": { "type": "boolean" },
+        "expiryAlertDays": { "type": "number", "description": "Default expiry lead time in days (1..365)." },
+        "lowStockDefault": { "type": "number", "description": "Default minimum par alert quantity (0..10000)." },
+        "registrationStatus": { "type": "string", "enum": ["draft", "submitted", "verified"], "description": "Client cannot self-promote to verified; transitions enforced in rules." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Immutable server timestamp (request.time)." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (request.time)." }
+      },
+      "required": ["ownerId", "name", "clinicType", "registrationNo", "gstExempt", "address", "city", "phone", "language", "notificationsEnabled", "expiryAlertDays", "lowStockDefault", "registrationStatus", "createdAt", "updatedAt"]
+    },
+    "ClinicMember": {
+      "title": "ClinicMember",
+      "description": "Clinic membership and RBAC record. Document ID {memberUid} MUST strictly equal the member Firebase Auth UID and the uid field for O(1) security rule lookups.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Immutable parent clinic document ID." },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Immutable Firebase Auth UID; must match document ID {memberUid}." },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Immutable parent clinic ownerId." },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "minLength": 4, "maxLength": 160, "description": "PII: readable only by clinic owner or matching member UID." },
+        "phone": { "type": "string", "minLength": 6, "maxLength": 24, "description": "Optional member phone (PII)." },
+        "department": { "type": "string", "minLength": 1, "maxLength": 80, "description": "Optional department assignment (e.g., OPD, Ward A, Emergency)." },
+        "role": { "type": "string", "enum": ["owner", "doctor", "nurse", "pharmacist", "staff"] },
+        "permissions": { "type": "array", "description": "Bounded list (size <= 10) of unique permission strings from: manage_clinic, manage_members, view_inventory, manage_inventory, dispense_stock, manage_requirements, approve_requirements, manage_orders, view_logs, export_reports." },
+        "active": { "type": "boolean", "description": "Setting false synchronously revokes subcollection access." },
+        "invitedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Optional UID of the clinic owner/manager who added this member." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Immutable server timestamp (request.time)." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (request.time)." }
+      },
+      "required": ["clinicId", "uid", "ownerId", "name", "email", "role", "permissions", "active", "createdAt", "updatedAt"]
+    },
+    "ClinicMedicine": {
+      "title": "ClinicMedicine",
+      "description": "Internal clinic dispensary medicine master item. Deliberately omits retail patientVisible and mandatory mrp fields.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "brandName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "composition": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "strength": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "dosageForm": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "packSize": { "type": "string", "minLength": 1, "maxLength": 60, "description": "Optional pack size description." },
+        "manufacturer": { "type": "string", "minLength": 1, "maxLength": 120, "description": "Optional manufacturer name." },
+        "barcode": { "type": "string", "minLength": 4, "maxLength": 40, "description": "Optional EAN/GTIN barcode for scanning." },
+        "unit": { "type": "string", "enum": ["strip", "bottle", "vial", "ampoule", "sachet", "box", "pack", "unit"] },
+        "category": { "type": "string", "enum": ["essential", "opd", "emergency", "injectable", "consumable", "vaccine", "other"] },
+        "formularyStatus": { "type": "string", "enum": ["preferred", "restricted", "non_formulary", "discontinued"] },
+        "storageCondition": { "type": "string", "enum": ["room_temp", "cool_dry", "refrigerated", "controlled"], "description": "Optional storage requirement." },
+        "rackLocation": { "type": "string", "minLength": 1, "maxLength": 60, "description": "Optional shelf/cupboard bin label." },
+        "minParLevel": { "type": "number", "description": "Minimum dispensary par stock (>= 0)." },
+        "currentQty": { "type": "number", "description": "Aggregated quantity on hand across active batches (>= 0)." },
+        "referenceMrp": { "type": "number", "description": "Optional reference MRP (>= 0); never mandatory for clinic stock." },
+        "lastVerifiedAt": { "type": "string", "minLength": 4, "maxLength": 40, "description": "Display timestamp (YYYY-MM-DD HH:mm)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Immutable server timestamp (request.time)." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (request.time)." }
+      },
+      "required": ["clinicId", "ownerId", "brandName", "composition", "strength", "dosageForm", "unit", "category", "formularyStatus", "minParLevel", "currentQty", "lastVerifiedAt", "createdAt", "updatedAt"]
+    },
+    "ClinicBatch": {
+      "title": "ClinicBatch",
+      "description": "Batch-level clinic dispensary stock tracking quantity, strict ISO expiry date, and optional unit procurement cost.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "medicineId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "References /clinics/{clinicId}/medicines/{medicineId}." },
+        "brandName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "batchNumber": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "expiryDate": { "type": "string", "format": "date", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "Strict ISO expiry date YYYY-MM-DD." },
+        "quantity": { "type": "number", "description": "Remaining quantity in this batch (>= 0)." },
+        "unitCost": { "type": "number", "description": "Optional clinic procurement cost per unit (>= 0)." },
+        "mrp": { "type": "number", "description": "Optional reference MRP (>= 0)." },
+        "supplierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Optional reference to shared /suppliers/{supplierId}." },
+        "supplierName": { "type": "string", "minLength": 1, "maxLength": 120, "description": "Optional supplier display name snapshot." },
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Optional reference to /clinics/{clinicId}/supplierOrders/{orderId}." },
+        "receivedDate": { "type": "string", "format": "date", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "Optional ISO receipt date YYYY-MM-DD." },
+        "department": { "type": "string", "minLength": 1, "maxLength": 80, "description": "Optional storage or allocation department." },
+        "status": { "type": "string", "enum": ["active", "near_expiry", "quarantined", "expired", "depleted", "returned"] },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 300, "description": "Optional batch or quarantine notes." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Immutable server timestamp (request.time)." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (request.time)." }
+      },
+      "required": ["clinicId", "ownerId", "medicineId", "brandName", "batchNumber", "expiryDate", "quantity", "status", "createdAt", "updatedAt"]
+    },
+    "ClinicStockLog": {
+      "title": "ClinicStockLog",
+      "description": "Immutable append-only ledger of clinic stock movements. Updates and deletes forbidden in security rules.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "medicineId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "batchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Optional batch doc ID involved in the movement." },
+        "brandName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "batchNumber": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "actionType": { "type": "string", "enum": ["receive", "dispense", "transfer_in", "transfer_out", "return", "damage", "expiry_writeoff", "correction"] },
+        "deltaQty": { "type": "number", "description": "Signed quantity delta (must be non-zero)." },
+        "quantityAfter": { "type": "number", "description": "Optional resulting medicine/batch quantity (>= 0)." },
+        "department": { "type": "string", "minLength": 1, "maxLength": 80, "description": "Optional source/destination clinic department." },
+        "referenceOrderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Optional linked supplier order ID for receive/return entries." },
+        "referenceRequirementId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Optional linked requirement ID for dispense/transfer entries." },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "performedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Firebase Auth UID of actor; must equal request.auth.uid on create." },
+        "performedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Immutable server timestamp (request.time)." }
+      },
+      "required": ["clinicId", "ownerId", "medicineId", "brandName", "batchNumber", "actionType", "deltaQty", "reason", "performedByUid", "performedByName", "createdAt"]
+    },
+    "ClinicRequirement": {
+      "title": "ClinicRequirement",
+      "description": "Internal clinic department medicine requisition/indent request. Separate from retail Pharmacy PoolRequest.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "medicineId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Optional reference to /clinics/{clinicId}/medicines/{medicineId}." },
+        "medicineName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "composition": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Optional generic composition." },
+        "strength": { "type": "string", "minLength": 1, "maxLength": 60, "description": "Optional strength." },
+        "unit": { "type": "string", "enum": ["strip", "bottle", "vial", "ampoule", "sachet", "box", "pack", "unit"] },
+        "department": { "type": "string", "minLength": 2, "maxLength": 80, "description": "Requesting clinic department (e.g., OPD, Emergency, Ward A)." },
+        "requestedQty": { "type": "number", "description": "Requested quantity (> 0)." },
+        "approvedQty": { "type": "number", "description": "Optional approved quantity (>= 0)." },
+        "fulfilledQty": { "type": "number", "description": "Optional fulfilled quantity (>= 0)." },
+        "urgency": { "type": "string", "enum": ["routine", "priority", "urgent"] },
+        "requiredByDate": { "type": "string", "format": "date", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "Optional target date YYYY-MM-DD." },
+        "status": { "type": "string", "enum": ["draft", "submitted", "approved", "ordered", "fulfilled", "cancelled"], "description": "Terminal states fulfilled and cancelled are locked against further updates in rules." },
+        "requestedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Immutable Firebase Auth UID of requester." },
+        "requestedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "approvedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Optional UID of approving owner/pharmacist/doctor." },
+        "linkedOrderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Optional linked supplier order ID." },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 300, "description": "Optional requisition notes." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Immutable server timestamp (request.time)." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (request.time)." }
+      },
+      "required": ["clinicId", "ownerId", "medicineName", "unit", "department", "requestedQty", "urgency", "status", "requestedByUid", "requestedByName", "createdAt", "updatedAt"]
+    },
+    "ClinicSupplierOrder": {
+      "title": "ClinicSupplierOrder",
+      "description": "Clinic purchase order referencing shared /suppliers/{supplierId}. Supports partial receipt, delivery tracking, and disputes.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "References shared /suppliers/{supplierId}." },
+        "supplierName": { "type": "string", "minLength": 1, "maxLength": 120, "description": "Snapshot of supplier name from SupplierProfile." },
+        "orderNumber": { "type": "string", "minLength": 2, "maxLength": 60, "description": "Clinic PO identifier (e.g., CLN-PO-2026-0001)." },
+        "itemsSummary": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "lineItemCount": { "type": "number", "description": "Count of child documents in /clinics/{clinicId}/supplierOrders/{orderId}/lineItems (0..500; integer >= 1 when status is ordered or later)." },
+        "requirementIds": { "type": "array", "description": "Bounded list (unique, size <= 20, every element validated in rules) of linked requirement document IDs matching ^[a-zA-Z0-9_\\-]+$." },
+        "totalOrderedQty": { "type": "number", "description": "Total units ordered across child lineItems (>= 0; >= 1 when status is ordered or later)." },
+        "totalReceivedQty": { "type": "number", "description": "Total units received so far (0..totalOrderedQty; must equal totalOrderedQty when status is delivered)." },
+        "totalAmount": { "type": "number", "description": "Optional total PO amount (>= 0)." },
+        "expectedDeliveryDate": { "type": "string", "format": "date", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "Optional expected delivery date YYYY-MM-DD (Gregorian calendar validated in rules and client)." },
+        "deliveredAt": { "type": "string", "format": "date-time", "description": "Optional server timestamp set when order reaches delivered status." },
+        "invoiceNumber": { "type": "string", "minLength": 1, "maxLength": 80, "description": "Optional supplier invoice reference." },
+        "status": { "type": "string", "enum": ["draft", "ordered", "partially_received", "delivered", "disputed", "cancelled"], "description": "Terminal states delivered and cancelled are locked against further edits in rules." },
+        "disputeStatus": { "type": "string", "enum": ["none", "open", "under_review", "resolved"], "description": "Optional dispute lifecycle status." },
+        "disputeReason": { "type": "string", "minLength": 0, "maxLength": 300, "description": "Optional dispute reason summary." },
+        "disputeNotes": { "type": "string", "minLength": 0, "maxLength": 300, "description": "Optional dispute resolution notes." },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Immutable Firebase Auth UID of creator." },
+        "receivedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Optional UID of member confirming partial or full receipt." },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 300, "description": "Optional purchase order notes." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Immutable server timestamp (request.time)." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (request.time)." }
+      },
+      "required": ["clinicId", "ownerId", "supplierId", "supplierName", "orderNumber", "itemsSummary", "lineItemCount", "requirementIds", "totalOrderedQty", "totalReceivedQty", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "ClinicSupplierOrderLineItem": {
+      "title": "ClinicSupplierOrderLineItem",
+      "description": "Individual line item of a ClinicSupplierOrder stored in a dedicated subcollection for full per-document validation and scalable partial receipts.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Must strictly match document ID {lineItemId}." },
+        "clinicId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Must strictly match parent order document ID {orderId}." },
+        "medicineId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Optional reference to /clinics/{clinicId}/medicines/{medicineId}." },
+        "medicineName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "strength": { "type": "string", "minLength": 1, "maxLength": 60, "description": "Optional medicine strength." },
+        "unit": { "type": "string", "enum": ["strip", "bottle", "vial", "ampoule", "sachet", "box", "pack", "unit"] },
+        "orderedQty": { "type": "number", "description": "Positive ordered quantity (1..1000000)." },
+        "receivedQty": { "type": "number", "description": "Cumulative received quantity (0..orderedQty; starts at 0 on create and cannot decrease)." },
+        "unitCost": { "type": "number", "description": "Optional unit procurement cost (0..1000000)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Immutable server timestamp (request.time)." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (request.time)." }
+      },
+      "required": ["id", "clinicId", "ownerId", "orderId", "medicineName", "unit", "orderedQty", "receivedQty", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -299,6 +507,38 @@
     "/procurementPools/{poolId}": {
       "schema": { "$ref": "#/entities/ProcurementPool" },
       "description": "Collective procurement pools and aggregated RFQ quotes."
+    },
+    "/clinics/{clinicId}": {
+      "schema": { "$ref": "#/entities/ClinicProfile" },
+      "description": "Clinic account profile, facility registration details, and alert preferences owned by the clinic owner."
+    },
+    "/clinics/{clinicId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/ClinicMember" },
+      "description": "Clinic owner and staff memberships keyed strictly by Firebase Auth UID for O(1) RBAC checks."
+    },
+    "/clinics/{clinicId}/medicines/{medicineId}": {
+      "schema": { "$ref": "#/entities/ClinicMedicine" },
+      "description": "Internal clinic dispensary medicine master catalogue (private; never published to publicAvailability)."
+    },
+    "/clinics/{clinicId}/batches/{batchId}": {
+      "schema": { "$ref": "#/entities/ClinicBatch" },
+      "description": "Batch-level clinic dispensary quantities, strict ISO expiry dates, and optional unit costs."
+    },
+    "/clinics/{clinicId}/stockLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ClinicStockLog" },
+      "description": "Immutable append-only clinic stock movement audit trail."
+    },
+    "/clinics/{clinicId}/requirements/{requirementId}": {
+      "schema": { "$ref": "#/entities/ClinicRequirement" },
+      "description": "Internal department medicine requisitions with urgency, quantities, and approval status."
+    },
+    "/clinics/{clinicId}/supplierOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/ClinicSupplierOrder" },
+      "description": "Clinic purchase orders with shared FairReach suppliers supporting partial receipt, delivery, and disputes."
+    },
+    "/clinics/{clinicId}/supplierOrders/{orderId}/lineItems/{lineItemId}": {
+      "schema": { "$ref": "#/entities/ClinicSupplierOrderLineItem" },
+      "description": "Line items belonging to a Clinic supplier purchase order (lifecycle gated by parent order status)."
     }
   }
 }

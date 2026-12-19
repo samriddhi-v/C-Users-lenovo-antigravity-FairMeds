@@ -56,9 +56,27 @@ function nowLabels() {
   };
 }
 
-export function useUnifiedStore() {
-  const [user, setUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
+export interface UseUnifiedStoreOptions {
+  /** Shared user from useAuthSession (avoids duplicate onAuthStateChanged listeners). */
+  user?: User | null;
+  /** Shared authReady from useAuthSession. */
+  authReady?: boolean;
+  /** When true, runs ensurePharmacySeeded and attaches private Pharmacy listeners. */
+  enablePharmacySync?: boolean;
+  /** When true, subscribes to publicAvailability listings (Patient & Pharmacy). */
+  enablePublicListings?: boolean;
+}
+
+export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
+  const usesExternalAuth = options.authReady !== undefined || options.user !== undefined;
+  const enablePharmacySync = options.enablePharmacySync ?? true;
+  const enablePublicListings = options.enablePublicListings ?? true;
+
+  const [internalUser, setInternalUser] = useState<User | null>(null);
+  const [internalAuthReady, setInternalAuthReady] = useState(false);
+  const user = usesExternalAuth ? (options.user ?? null) : internalUser;
+  const authReady = usesExternalAuth ? Boolean(options.authReady) : internalAuthReady;
+
   const [demoState, setDemoState] = useState<WorkspaceState>(() => loadLocalDemoState());
 
   // Firestore-backed slices when signed in
@@ -75,12 +93,28 @@ export function useUnifiedStore() {
   const [cloudPublicAvail, setCloudPublicAvail] = useState<PublicAvailabilityItem[]>([]);
 
   useEffect(() => {
+    if (usesExternalAuth) return;
     testFirestoreConnection().catch(() => {});
     return onAuthStateChanged(auth, (u) => {
-      setUser(u);
-      setAuthReady(true);
+      setInternalUser(u);
+      setInternalAuthReady(true);
     });
-  }, []);
+  }, [usesExternalAuth]);
+
+  // Clear private cloud slices when signed out so stale data never persists across accounts.
+  useEffect(() => {
+    if (!authReady || user) return;
+    setCloudPharmacy(null);
+    setCloudMedicines([]);
+    setCloudBatches([]);
+    setCloudLogs([]);
+    setCloudInvoices([]);
+    setCloudRescues([]);
+    setCloudOrders([]);
+    setCloudPoolReqs([]);
+    setCloudSuppliers([]);
+    setCloudPools([]);
+  }, [authReady, user]);
 
   // Persist demo state cleanly in localStorage
   useEffect(() => {
@@ -97,6 +131,7 @@ export function useUnifiedStore() {
   const [publicCloudLoaded, setPublicCloudLoaded] = useState(false);
 
   useEffect(() => {
+    if (!enablePublicListings) return;
     const unsub = onSnapshot(
       query(collection(db, 'publicAvailability'), where('isPublic', '==', true), limit(120)),
       (snap) => {
@@ -110,11 +145,11 @@ export function useUnifiedStore() {
       }
     );
     return () => unsub();
-  }, []);
+  }, [enablePublicListings]);
 
-  // Seed & subscribe to Pharmacy private data when signed in
+  // Seed & subscribe to Pharmacy private data strictly inside the Pharmacy workspace
   useEffect(() => {
-    if (!authReady || !user) return;
+    if (!enablePharmacySync || !authReady || !user) return;
     const uid = user.uid;
     let active = true;
     const unsubs: Array<() => void> = [];
@@ -216,7 +251,7 @@ export function useUnifiedStore() {
       active = false;
       unsubs.forEach((f) => f());
     };
-  }, [authReady, user]);
+  }, [enablePharmacySync, authReady, user]);
 
   const isCloud = Boolean(user);
   const pharmacy = isCloud ? cloudPharmacy || demoState.pharmacy : demoState.pharmacy;

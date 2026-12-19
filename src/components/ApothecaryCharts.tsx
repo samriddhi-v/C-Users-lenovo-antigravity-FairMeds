@@ -23,7 +23,7 @@ export const StockHealthDonutChart: React.FC<{
   return (
     <div className="flex flex-col sm:flex-row items-center gap-5">
       <svg viewBox="0 0 120 120" className="w-28 h-28 shrink-0" role="img" aria-label="Stock health composition">
-        <circle cx="60" cy="60" r={r} fill="none" stroke="#EAE3D7" strokeWidth="14" />
+        <circle cx="60" cy="60" r={r} fill="none" stroke="var(--fm-chart-track)" strokeWidth="14" />
         <g transform="rotate(-90 60 60)">
           {segments.map((seg) => {
             if (seg.value <= 0) return null;
@@ -77,11 +77,11 @@ export const StockHealthDonutChart: React.FC<{
           return (
             <div key={seg.label} className="space-y-1">
               <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-[#30342F] font-medium">
+                <span className="inline-flex items-center gap-1.5 text-[var(--fm-text)] font-medium">
                   <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: seg.color }} />
                   {seg.label}
                 </span>
-                <span className="font-mono text-[#5A6056] tabular-nums">
+                <span className="font-mono text-[var(--fm-muted)] tabular-nums">
                   {seg.value} ({pct}%)
                 </span>
               </div>
@@ -143,7 +143,7 @@ export const StockMovementBarChart: React.FC<{
               y1={yPos}
               x2="358"
               y2={yPos}
-              stroke="#DDD5C7"
+              stroke="var(--fm-chart-grid)"
               strokeDasharray={tick === 0 ? undefined : '3 3'}
               strokeWidth="1"
             />
@@ -153,7 +153,7 @@ export const StockMovementBarChart: React.FC<{
               textAnchor="end"
               fontSize="9"
               fontFamily="JetBrains Mono, monospace"
-              fill="#7A8075"
+              fill="var(--fm-chart-axis)"
             >
               {tick}
             </text>
@@ -271,11 +271,11 @@ export const ExpiryRescueTrendChart: React.FC<{
         </linearGradient>
       </defs>
 
-      <line x1={padX} y1={h - 10} x2={w - padX} y2={h - 10} stroke="#DDD5C7" strokeWidth="1" />
-      <line x1={padX} y1={h / 2} x2={w - padX} y2={h / 2} stroke="#DDD5C7" strokeDasharray="3 3" strokeWidth="1" />
+      <line x1={padX} y1={h - 10} x2={w - padX} y2={h - 10} stroke="var(--fm-chart-grid)" strokeWidth="1" />
+      <line x1={padX} y1={h / 2} x2={w - padX} y2={h / 2} stroke="var(--fm-chart-grid)" strokeDasharray="3 3" strokeWidth="1" />
 
       <path d={areaPath} fill={`url(#rescueArea-${uid})`} />
-      <path d={linePath} fill="none" stroke="#244536" strokeWidth="2.4" strokeLinecap="round" />
+      <path d={linePath} fill="none" stroke="var(--fm-chart-line)" strokeWidth="2.4" strokeLinecap="round" />
 
       {coords.map((pt, i) => (
         <circle
@@ -283,8 +283,8 @@ export const ExpiryRescueTrendChart: React.FC<{
           cx={pt.x}
           cy={pt.y}
           r={i === coords.length - 1 ? 4.2 : 3}
-          fill={i === coords.length - 1 ? '#D0B17B' : '#FFFCF6'}
-          stroke="#244536"
+          fill={i === coords.length - 1 ? '#D0B17B' : 'var(--fm-surface)'}
+          stroke="var(--fm-chart-line)"
           strokeWidth="1.8"
         />
       ))}
@@ -331,7 +331,7 @@ export const PoolProgressRing: React.FC<{
                     : idx === participating - 1
                     ? '#B96F58'
                     : '#315B4B'
-                  : '#DDD5C7'
+                  : 'var(--fm-chart-track)'
               }
               strokeWidth="6.5"
               strokeDasharray={`${segLen} ${c}`}
@@ -348,7 +348,7 @@ export const PoolProgressRing: React.FC<{
         fontSize="12"
         fontWeight="700"
         fontFamily="JetBrains Mono, monospace"
-        fill={unlocked ? '#244536' : '#6D5020'}
+        fill={unlocked ? 'var(--fm-accent)' : 'var(--fm-warn-fg)'}
       >
         {participating}/{threshold}
       </text>

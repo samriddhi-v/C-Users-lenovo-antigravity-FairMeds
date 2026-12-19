@@ -298,7 +298,7 @@ export const PatientWorkspace: React.FC<PatientWorkspaceProps> = ({
       }`}
     >
       {/* Header */}
-      <header className="sticky top-0 z-30 fm-glass-header text-[#FFFCF6] px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-30 fm-glass-header text-[#FFFCF6] px-4 sm:px-6 min-h-[64px] py-2 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -324,7 +324,13 @@ export const PatientWorkspace: React.FC<PatientWorkspaceProps> = ({
           </button>
 
           <div className="hidden sm:block">
-            <ThemeSwitcher themeMode={themeMode} onChange={onChangeTheme} lang={lang} compact />
+            <ThemeSwitcher
+              themeMode={themeMode}
+              onChange={onChangeTheme}
+              lang={lang}
+              compact
+              tone="dark"
+            />
           </div>
 
           <button
@@ -359,6 +365,9 @@ export const PatientWorkspace: React.FC<PatientWorkspaceProps> = ({
       <main className="flex-1 max-w-[1100px] w-full mx-auto px-4 sm:px-6 py-7 space-y-6 fm-enter">
         {/* Intro & Honesty Banner */}
         <section className="space-y-2">
+          <div className="sm:hidden pb-1">
+            <ThemeSwitcher themeMode={themeMode} onChange={onChangeTheme} lang={lang} />
+          </div>
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div>
               <h1 className="text-2xl sm:text-3xl font-semibold font-display text-[var(--fm-heading)]">
@@ -474,7 +483,7 @@ export const PatientWorkspace: React.FC<PatientWorkspaceProps> = ({
                 type="button"
                 onClick={handleScanRx}
                 disabled={rxScanning || (!rxBase64 && !queryText.trim())}
-                className="min-h-[40px] px-4 py-2 bg-[var(--brand-forest)] hover:bg-[var(--brand-forest-hover)] text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 disabled:opacity-50"
+                className="min-h-[40px] px-4 py-2 bg-[var(--fm-primary-bg)] hover:bg-[var(--fm-primary-hover)] text-[var(--fm-primary-fg)] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 disabled:opacity-50"
               >
                 {rxScanning && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>
@@ -508,7 +517,7 @@ export const PatientWorkspace: React.FC<PatientWorkspaceProps> = ({
           )}
 
           {rxError && (
-            <div className="bg-[#9E2A2B]/10 border border-[#9E2A2B]/30 text-[#9E2A2B] px-3.5 py-2.5 rounded-lg text-xs">
+            <div className="bg-[var(--fm-danger-bg)] border border-[var(--fm-danger-border)] text-[var(--fm-danger-fg)] px-3.5 py-2.5 rounded-lg text-xs">
               {rxError}
             </div>
           )}
@@ -740,24 +749,24 @@ export const PatientWorkspace: React.FC<PatientWorkspaceProps> = ({
                 const badge = !item.inStock
                   ? {
                       label: hi ? 'अनुपलब्ध / स्टॉक समाप्त' : 'Unavailable (Out of stock)',
-                      cls: 'bg-[#9E2A2B]/12 border-[#9E2A2B]/35 text-[#9E2A2B]',
-                      dot: 'bg-[#9E2A2B]',
+                      cls: 'bg-[var(--fm-danger-bg)] border-[var(--fm-danger-border)] text-[var(--fm-danger-fg)]',
+                      dot: 'bg-[#C94B4B]',
                     }
                   : freshness.tone === 'fresh'
                   ? {
                       label: freshness.label,
-                      cls: 'bg-[#A7B5A0]/25 border-[#A7B5A0] text-[var(--fm-heading)]',
-                      dot: 'bg-[#315B4B]',
+                      cls: 'bg-[var(--fm-success-bg)] border-[var(--fm-success-border)] text-[var(--fm-success-fg)]',
+                      dot: 'bg-[var(--fm-accent)]',
                     }
                   : freshness.tone === 'aging'
                   ? {
                       label: freshness.label,
-                      cls: 'bg-[#D0B17B]/20 border-[#D0B17B] text-[var(--fm-text)]',
+                      cls: 'bg-[var(--fm-warn-bg)] border-[var(--fm-warn-border)] text-[var(--fm-warn-fg)]',
                       dot: 'bg-[#D0B17B]',
                     }
                   : {
                       label: hi ? 'पुराना डेटा — कॉल कर पुष्टि करें' : 'Stale — Call store to confirm',
-                      cls: 'bg-[#B96F58]/16 border-[#B96F58]/40 text-[#B96F58]',
+                      cls: 'bg-[#B96F58]/16 border-[#B96F58]/40 text-[var(--fm-terracotta-fg)]',
                       dot: 'bg-[#B96F58]',
                     };
 
