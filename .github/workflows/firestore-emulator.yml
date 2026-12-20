@@ -1,0 +1,61 @@
+name: Firestore Emulator Security Tests
+
+on:
+  push:
+    branches:
+      - redesign
+  pull_request:
+    branches:
+      - redesign
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firestore-emulator-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  emulator-security-tests:
+    name: Firestore Rules Emulator Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      FIREBASE_TEST_PROJECT_ID: fairmeds-rules-test
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Set up Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Cache Firebase Emulator binaries
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: ${{ runner.os }}-firebase-emulators-15.39.0
+
+      - name: Lint Firestore security rules
+        run: npx eslint firestore.rules
+
+      - name: Run Firestore Emulator security test suite
+        run: >-
+          npx --yes firebase-tools@15.39.0 emulators:exec
+          --only firestore
+          --project "${FIREBASE_TEST_PROJECT_ID}"
+          "npx tsx firestore.emulator.test.ts"
