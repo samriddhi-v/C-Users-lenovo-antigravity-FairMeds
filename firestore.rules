@@ -560,34 +560,22 @@ service cloud.firestore {
         ]);
     }
 
-    function isValidClinicReqIdAt(ids, sz, idx) {
-      return sz <= idx || isValidId(ids[idx]);
+    function isValidClinicReqIdRange5(ids, sz, start) {
+      return (sz <= start || isValidId(ids[start]))
+        && (sz <= start + 1 || isValidId(ids[start + 1]))
+        && (sz <= start + 2 || isValidId(ids[start + 2]))
+        && (sz <= start + 3 || isValidId(ids[start + 3]))
+        && (sz <= start + 4 || isValidId(ids[start + 4]));
     }
 
     function isValidClinicRequirementIdList(ids, sz) {
       return ids is list
         && sz <= 20
         && ids.toSet().size() == sz
-        && isValidClinicReqIdAt(ids, sz, 0)
-        && isValidClinicReqIdAt(ids, sz, 1)
-        && isValidClinicReqIdAt(ids, sz, 2)
-        && isValidClinicReqIdAt(ids, sz, 3)
-        && isValidClinicReqIdAt(ids, sz, 4)
-        && isValidClinicReqIdAt(ids, sz, 5)
-        && isValidClinicReqIdAt(ids, sz, 6)
-        && isValidClinicReqIdAt(ids, sz, 7)
-        && isValidClinicReqIdAt(ids, sz, 8)
-        && isValidClinicReqIdAt(ids, sz, 9)
-        && isValidClinicReqIdAt(ids, sz, 10)
-        && isValidClinicReqIdAt(ids, sz, 11)
-        && isValidClinicReqIdAt(ids, sz, 12)
-        && isValidClinicReqIdAt(ids, sz, 13)
-        && isValidClinicReqIdAt(ids, sz, 14)
-        && isValidClinicReqIdAt(ids, sz, 15)
-        && isValidClinicReqIdAt(ids, sz, 16)
-        && isValidClinicReqIdAt(ids, sz, 17)
-        && isValidClinicReqIdAt(ids, sz, 18)
-        && isValidClinicReqIdAt(ids, sz, 19);
+        && (sz == 0 || isValidClinicReqIdRange5(ids, sz, 0))
+        && (sz <= 5 || isValidClinicReqIdRange5(ids, sz, 5))
+        && (sz <= 10 || isValidClinicReqIdRange5(ids, sz, 10))
+        && (sz <= 15 || isValidClinicReqIdRange5(ids, sz, 15));
     }
 
     function isOptionalClinicStr(data, field, minLen, maxLen) {
@@ -630,50 +618,77 @@ service cloud.firestore {
         && getAfter(clinicDocPath(clinicId)).data.ownerId == request.auth.uid;
     }
 
-    function isActiveClinicMember(clinicId) {
-      return isSignedIn()
-        && exists(clinicMemberPath(clinicId, request.auth.uid))
-        && get(clinicMemberPath(clinicId, request.auth.uid)).data.active == true
-        && get(clinicMemberPath(clinicId, request.auth.uid)).data.clinicId == clinicId
-        && get(clinicMemberPath(clinicId, request.auth.uid)).data.uid == request.auth.uid;
+    function isActiveClinicMemberData(m, clinicId) {
+      return m.active == true
+        && m.clinicId == clinicId
+        && m.uid == request.auth.uid;
     }
 
-    function clinicMemberRole(clinicId) {
-      return get(clinicMemberPath(clinicId, request.auth.uid)).data.role;
+    function hasMemberPerm(m, clinicId, perm) {
+      return isActiveClinicMemberData(m, clinicId)
+        && perm in m.permissions;
+    }
+
+    function hasMemberPermAndRole(m, clinicId, perm, allowedRoles) {
+      return isActiveClinicMemberData(m, clinicId)
+        && perm in m.permissions
+        && m.role in allowedRoles;
+    }
+
+    function isActiveClinicMember(clinicId) {
+      let path = clinicMemberPath(clinicId, request.auth.uid);
+      return isSignedIn()
+        && exists(path)
+        && isActiveClinicMemberData(get(path).data, clinicId);
+    }
+
+    function hasActiveClinicMemberPerm(clinicId, perm, allowedRoles) {
+      let path = clinicMemberPath(clinicId, request.auth.uid);
+      return isSignedIn()
+        && exists(path)
+        && hasMemberPermAndRole(get(path).data, clinicId, perm, allowedRoles);
     }
 
     function hasClinicPerm(clinicId, perm) {
+      let path = clinicMemberPath(clinicId, request.auth.uid);
       return isClinicOwner(clinicId)
         || (
-          isActiveClinicMember(clinicId)
-          && perm in get(clinicMemberPath(clinicId, request.auth.uid)).data.permissions
+          isSignedIn()
+          && exists(path)
+          && hasMemberPerm(get(path).data, clinicId, perm)
         );
     }
 
     function canReadClinicInventory(clinicId) {
+      let path = clinicMemberPath(clinicId, request.auth.uid);
       return isClinicOwner(clinicId)
         || isAdmin()
-        || hasClinicPerm(clinicId, 'view_inventory')
-        || hasClinicPerm(clinicId, 'manage_inventory')
-        || hasClinicPerm(clinicId, 'dispense_stock');
+        || (
+          isSignedIn()
+          && exists(path)
+          && hasAnyClinicInventoryReadPerm(get(path).data, clinicId)
+        );
+    }
+
+    function hasAnyClinicInventoryReadPerm(m, clinicId) {
+      return isActiveClinicMemberData(m, clinicId)
+        && (
+          'view_inventory' in m.permissions
+          || 'manage_inventory' in m.permissions
+          || 'dispense_stock' in m.permissions
+        );
     }
 
     function canManageClinicInventory(clinicId) {
       return isClinicOwner(clinicId)
         || isAdmin()
-        || (
-          hasClinicPerm(clinicId, 'manage_inventory')
-          && clinicMemberRole(clinicId) in ['owner', 'pharmacist', 'staff']
-        );
+        || hasActiveClinicMemberPerm(clinicId, 'manage_inventory', ['owner', 'pharmacist', 'staff']);
     }
 
     function canManageClinicOrders(clinicId) {
       return isClinicOwner(clinicId)
         || isAdmin()
-        || (
-          hasClinicPerm(clinicId, 'manage_orders')
-          && clinicMemberRole(clinicId) in ['owner', 'pharmacist', 'staff']
-        );
+        || hasActiveClinicMemberPerm(clinicId, 'manage_orders', ['owner', 'pharmacist', 'staff']);
     }
 
     // Clinic Entity Validation Blueprints
@@ -823,17 +838,17 @@ service cloud.firestore {
     function isValidClinicOrderLineItemDoc(data, clinicId, orderId, lineItemId) {
       return data.keys().hasAll(['id', 'clinicId', 'ownerId', 'orderId', 'medicineName', 'unit', 'orderedQty', 'receivedQty', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['id', 'clinicId', 'ownerId', 'orderId', 'medicineId', 'medicineName', 'strength', 'unit', 'orderedQty', 'receivedQty', 'unitCost', 'createdAt', 'updatedAt'])
-        && isValidId(data.id) && data.id == lineItemId
-        && isValidId(data.clinicId) && data.clinicId == clinicId
-        && isValidId(data.ownerId) && data.ownerId == clinicId
-        && isValidId(data.orderId) && data.orderId == orderId
-        && isOptionalClinicId(data, 'medicineId')
+        && data.id == lineItemId
+        && data.clinicId == clinicId
+        && data.ownerId == clinicId
+        && data.orderId == orderId
+        && (!('medicineId' in data) || isValidId(data.medicineId))
         && validStr(data.medicineName, 1, 140)
-        && isOptionalClinicStr(data, 'strength', 1, 60)
+        && (!('strength' in data) || validStr(data.strength, 1, 60))
         && isValidClinicUnit(data.unit)
         && validNum(data.orderedQty, 1, 1000000)
         && validNum(data.receivedQty, 0, data.orderedQty)
-        && isOptionalClinicNum(data, 'unitCost', 0, 1000000)
+        && (!('unitCost' in data) || validNum(data.unitCost, 0, 1000000))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -841,8 +856,8 @@ service cloud.firestore {
     function isValidClinicSupplierOrder(data, clinicId) {
       return data.keys().hasAll(['clinicId', 'ownerId', 'supplierId', 'supplierName', 'orderNumber', 'itemsSummary', 'lineItemCount', 'requirementIds', 'totalOrderedQty', 'totalReceivedQty', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['clinicId', 'ownerId', 'supplierId', 'supplierName', 'orderNumber', 'itemsSummary', 'lineItemCount', 'requirementIds', 'totalOrderedQty', 'totalReceivedQty', 'totalAmount', 'expectedDeliveryDate', 'deliveredAt', 'invoiceNumber', 'status', 'disputeStatus', 'disputeReason', 'disputeNotes', 'createdByUid', 'receivedByUid', 'notes', 'createdAt', 'updatedAt'])
-        && isValidId(data.clinicId) && data.clinicId == clinicId
-        && isValidId(data.ownerId) && data.ownerId == clinicId
+        && data.clinicId == clinicId
+        && data.ownerId == clinicId
         && isValidId(data.supplierId)
         && validStr(data.supplierName, 1, 120)
         && validStr(data.orderNumber, 2, 60)
@@ -852,19 +867,97 @@ service cloud.firestore {
         && validNum(data.totalOrderedQty, 0, 10000000)
         && validNum(data.totalReceivedQty, 0, data.totalOrderedQty)
         && (data.status == 'draft' || data.status == 'cancelled' || (data.lineItemCount >= 1 && data.totalOrderedQty >= 1))
-        && isOptionalClinicNum(data, 'totalAmount', 0, 100000000)
-        && isOptionalClinicDate(data, 'expectedDeliveryDate')
-        && isOptionalClinicTimestamp(data, 'deliveredAt')
-        && isOptionalClinicStr(data, 'invoiceNumber', 1, 80)
+        && (!('totalAmount' in data) || validNum(data.totalAmount, 0, 100000000))
+        && (!('expectedDeliveryDate' in data) || isValidClinicDate(data.expectedDeliveryDate))
+        && (!('deliveredAt' in data) || data.deliveredAt is timestamp)
+        && (!('invoiceNumber' in data) || validStr(data.invoiceNumber, 1, 80))
         && data.status in ['draft', 'ordered', 'partially_received', 'delivered', 'disputed', 'cancelled']
         && (!('disputeStatus' in data) || data.disputeStatus in ['none', 'open', 'under_review', 'resolved'])
-        && isOptionalClinicStr(data, 'disputeReason', 0, 300)
-        && isOptionalClinicStr(data, 'disputeNotes', 0, 300)
+        && (!('disputeReason' in data) || validStr(data.disputeReason, 0, 300))
+        && (!('disputeNotes' in data) || validStr(data.disputeNotes, 0, 300))
         && isValidId(data.createdByUid)
-        && isOptionalClinicId(data, 'receivedByUid')
-        && isOptionalClinicStr(data, 'notes', 0, 300)
+        && (!('receivedByUid' in data) || isValidId(data.receivedByUid))
+        && (!('notes' in data) || validStr(data.notes, 0, 300))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidClinicSupplierOrderUpdateBody(req, cur, clinicId) {
+      let curStatus = cur.status;
+      let reqStatus = req.status;
+      let changed = req.diff(cur).affectedKeys();
+      return req.clinicId == cur.clinicId
+        && req.ownerId == cur.ownerId
+        && req.supplierId == cur.supplierId
+        && req.createdByUid == cur.createdByUid
+        && req.createdAt == cur.createdAt
+        && req.updatedAt == request.time
+        && isValidClinicSupplierOrder(req, clinicId)
+        && (
+          // Action: Draft/order edits prior to delivery
+          (
+            curStatus in ['draft', 'ordered']
+            && reqStatus in ['draft', 'ordered', 'cancelled']
+            && changed.hasOnly(['supplierName', 'itemsSummary', 'lineItemCount', 'requirementIds', 'totalOrderedQty', 'totalAmount', 'expectedDeliveryDate', 'invoiceNumber', 'status', 'notes', 'updatedAt'])
+          )
+          // Action: Partial or full receipt confirmation (delivered requires full received qty + server timestamp)
+          || (
+            curStatus in ['ordered', 'partially_received', 'disputed']
+            && reqStatus in ['partially_received', 'delivered']
+            && req.totalReceivedQty >= cur.totalReceivedQty
+            && req.totalReceivedQty <= cur.totalOrderedQty
+            && (!('receivedByUid' in req) || req.receivedByUid == request.auth.uid)
+            && (
+              reqStatus != 'delivered'
+              || (
+                req.totalReceivedQty == cur.totalOrderedQty
+                && 'deliveredAt' in req
+                && req.deliveredAt == request.time
+              )
+            )
+            && changed.hasOnly(['totalReceivedQty', 'status', 'deliveredAt', 'invoiceNumber', 'receivedByUid', 'notes', 'updatedAt'])
+          )
+          // Action: Raising or updating a delivery dispute (delivered status requires receipt branch)
+          || (
+            curStatus in ['ordered', 'partially_received', 'disputed']
+            && reqStatus in ['disputed', 'ordered', 'partially_received', 'cancelled']
+            && changed.hasOnly(['status', 'disputeStatus', 'disputeReason', 'disputeNotes', 'notes', 'updatedAt'])
+          )
+        );
+    }
+
+    function isValidClinicLineItemUpdateBody(req, cur, clinicId, orderId, lineItemId) {
+      let parentStatus = get(clinicOrderPath(clinicId, orderId)).data.status;
+      let changed = req.diff(cur).affectedKeys();
+      let admin = isAdmin();
+      return req.id == cur.id
+        && req.clinicId == cur.clinicId
+        && req.ownerId == cur.ownerId
+        && req.orderId == cur.orderId
+        && req.createdAt == cur.createdAt
+        && req.updatedAt == request.time
+        && isValidClinicOrderLineItemDoc(req, clinicId, orderId, lineItemId)
+        && (admin || !(parentStatus in ['delivered', 'cancelled']))
+        && (
+          admin
+          || isClinicOwner(clinicId)
+          || hasActiveClinicMemberPerm(clinicId, 'manage_orders', ['owner', 'pharmacist', 'staff'])
+        )
+        && (
+          // Action: Editing line details prior to receipt while parent order is draft/ordered
+          (
+            parentStatus in ['draft', 'ordered']
+            && cur.receivedQty == 0
+            && (!('medicineId' in req) || existsAfter(/databases/$(database)/documents/clinics/$(clinicId)/medicines/$(req.medicineId)))
+            && changed.hasOnly(['medicineId', 'medicineName', 'strength', 'unit', 'orderedQty', 'unitCost', 'updatedAt'])
+          )
+          // Action: Recording partial or full delivery receipt (cumulative receivedQty never decreases)
+          || (
+            parentStatus in ['ordered', 'partially_received', 'disputed']
+            && req.receivedQty >= cur.receivedQty
+            && changed.hasOnly(['receivedQty', 'updatedAt'])
+          )
+        );
     }
 
     // Clinic Workspace Collections (strictly isolated from Pharmacy)
@@ -1164,50 +1257,14 @@ service cloud.firestore {
           && (!('disputeStatus' in incoming()) || incoming().disputeStatus == 'none')
           && incoming().totalReceivedQty == 0
           && !('deliveredAt' in incoming())
+          && !('receivedByUid' in incoming())
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && canManageClinicOrders(clinicId);
         allow update: if isVerifiedUser() && isValidId(clinicId) && isValidId(orderId)
-          && isValidClinicSupplierOrder(incoming(), clinicId)
-          && incoming().clinicId == existing().clinicId
-          && incoming().ownerId == existing().ownerId
-          && incoming().supplierId == existing().supplierId
-          && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt
-          && incoming().updatedAt == request.time
-          && (isAdmin() || !(existing().status in ['delivered', 'cancelled']))
+          && (isAdmin() || !(resource.data.status in ['delivered', 'cancelled']))
           && canManageClinicOrders(clinicId)
-          && (
-            // Action: Draft/order edits prior to delivery
-            (
-              existing().status in ['draft', 'ordered']
-              && incoming().status in ['draft', 'ordered', 'cancelled']
-              && incoming().diff(existing()).affectedKeys().hasOnly(['supplierName', 'itemsSummary', 'lineItemCount', 'requirementIds', 'totalOrderedQty', 'totalAmount', 'expectedDeliveryDate', 'invoiceNumber', 'status', 'notes', 'updatedAt'])
-            )
-            // Action: Partial or full receipt confirmation (delivered requires full received qty + server timestamp)
-            || (
-              existing().status in ['ordered', 'partially_received', 'disputed']
-              && incoming().status in ['partially_received', 'delivered']
-              && incoming().totalReceivedQty >= existing().totalReceivedQty
-              && incoming().totalReceivedQty <= existing().totalOrderedQty
-              && (!('receivedByUid' in incoming()) || incoming().receivedByUid == request.auth.uid)
-              && (
-                incoming().status != 'delivered'
-                || (
-                  incoming().totalReceivedQty == existing().totalOrderedQty
-                  && 'deliveredAt' in incoming()
-                  && incoming().deliveredAt == request.time
-                )
-              )
-              && incoming().diff(existing()).affectedKeys().hasOnly(['totalReceivedQty', 'status', 'deliveredAt', 'invoiceNumber', 'receivedByUid', 'notes', 'updatedAt'])
-            )
-            // Action: Raising or updating a delivery dispute (delivered status requires receipt branch)
-            || (
-              existing().status in ['ordered', 'partially_received', 'disputed']
-              && incoming().status in ['disputed', 'ordered', 'partially_received', 'cancelled']
-              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'disputeStatus', 'disputeReason', 'disputeNotes', 'notes', 'updatedAt'])
-            )
-          );
+          && isValidClinicSupplierOrderUpdateBody(request.resource.data, resource.data, clinicId);
         allow delete: if isVerifiedUser() && isValidId(clinicId) && isValidId(orderId) && (
           isAdmin()
           || (isClinicOwner(clinicId) && existing().status == 'draft')
@@ -1231,40 +1288,17 @@ service cloud.firestore {
               || hasClinicPerm(clinicId, 'view_inventory')
             );
           allow create: if isVerifiedUser() && isValidId(clinicId) && isValidId(orderId) && isValidId(lineItemId)
-            && isValidClinicOrderLineItemDoc(incoming(), clinicId, orderId, lineItemId)
-            && incoming().receivedQty == 0
-            && incoming().createdAt == request.time
-            && incoming().updatedAt == request.time
+            && isValidClinicOrderLineItemDoc(request.resource.data, clinicId, orderId, lineItemId)
+            && request.resource.data.receivedQty == 0
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time
             && existsAfter(clinicOrderPath(clinicId, orderId))
             && getAfter(clinicOrderPath(clinicId, orderId)).data.status in ['draft', 'ordered']
-            && (!('medicineId' in incoming()) || existsAfter(/databases/$(database)/documents/clinics/$(clinicId)/medicines/$(incoming().medicineId)))
+            && (!('medicineId' in request.resource.data) || existsAfter(/databases/$(database)/documents/clinics/$(clinicId)/medicines/$(request.resource.data.medicineId)))
             && canManageClinicOrders(clinicId);
           allow update: if isVerifiedUser() && isValidId(clinicId) && isValidId(orderId) && isValidId(lineItemId)
-            && isValidClinicOrderLineItemDoc(incoming(), clinicId, orderId, lineItemId)
-            && incoming().id == existing().id
-            && incoming().clinicId == existing().clinicId
-            && incoming().ownerId == existing().ownerId
-            && incoming().orderId == existing().orderId
-            && incoming().createdAt == existing().createdAt
-            && incoming().updatedAt == request.time
             && exists(clinicOrderPath(clinicId, orderId))
-            && (isAdmin() || !(get(clinicOrderPath(clinicId, orderId)).data.status in ['delivered', 'cancelled']))
-            && canManageClinicOrders(clinicId)
-            && (
-              // Action: Editing line details prior to receipt while parent order is draft/ordered
-              (
-                get(clinicOrderPath(clinicId, orderId)).data.status in ['draft', 'ordered']
-                && existing().receivedQty == 0
-                && (!('medicineId' in incoming()) || existsAfter(/databases/$(database)/documents/clinics/$(clinicId)/medicines/$(incoming().medicineId)))
-                && incoming().diff(existing()).affectedKeys().hasOnly(['medicineId', 'medicineName', 'strength', 'unit', 'orderedQty', 'unitCost', 'updatedAt'])
-              )
-              // Action: Recording partial or full delivery receipt (cumulative receivedQty never decreases)
-              || (
-                get(clinicOrderPath(clinicId, orderId)).data.status in ['ordered', 'partially_received', 'disputed']
-                && incoming().receivedQty >= existing().receivedQty
-                && incoming().diff(existing()).affectedKeys().hasOnly(['receivedQty', 'updatedAt'])
-              )
-            );
+            && isValidClinicLineItemUpdateBody(request.resource.data, resource.data, clinicId, orderId, lineItemId);
           allow delete: if isVerifiedUser() && isValidId(clinicId) && isValidId(orderId) && isValidId(lineItemId)
             && exists(clinicOrderPath(clinicId, orderId))
             && (
