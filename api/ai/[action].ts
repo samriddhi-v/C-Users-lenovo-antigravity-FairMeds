@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { handleAiAction } from "../../src/server/aiService";
+import { handleAiAction } from "../../src/server/aiService.ts";
 
 interface VercelRequestLike extends IncomingMessage {
   body?: unknown;
