@@ -1,5 +1,5 @@
-import { CENTRAL_MEDICINE_CATALOGUE } from './catalogue';
-import { getVerificationFreshness } from './demoStore';
+import { CENTRAL_MEDICINE_CATALOGUE } from './catalogue.ts';
+import { getVerificationFreshness } from './demoStore.ts';
 import type {
   CatalogueMedicine,
   Language,
