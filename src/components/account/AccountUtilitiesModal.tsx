@@ -138,6 +138,7 @@ export const AccountUtilitiesModal: React.FC<AccountUtilitiesModalProps> = ({
   const [section, setSection] = useState<AccountModalSection>(initialSection);
   const [settingsCat, setSettingsCat] = useState<SettingsCategory>('pharmacy');
   const [savedNotice, setSavedNotice] = useState('');
+  const [confirmResetDemo, setConfirmResetDemo] = useState(false);
 
   // Registration 5-step local state
   const [regStep, setRegStep] = useState<1 | 2 | 3 | 4 | 5>(ext.registrationStep);
@@ -2124,28 +2125,59 @@ export const AccountUtilitiesModal: React.FC<AccountUtilitiesModalProps> = ({
                 </div>
 
                 {!isCloud && (
-                  <div className="p-4 rounded-lg border border-[#DDD5C7] bg-[#FFFCF6] flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="text-xs font-semibold text-[#30342F]">
-                        {isHi ? 'सैंपल डेमो डेटा रीसेट करें' : 'Reset Sample Demo Data'}
-                      </p>
-                      <p className="text-xs text-[#5A6056]">
-                        {isHi
-                          ? 'अभ्यास के लिए सभी दवाइयाँ और बैच शुरुआती स्थिति में वापस लाएँ।'
-                          : 'Restore sample medicines, batches, and alerts back to initial demo state.'}
-                      </p>
+                  <div className="p-4 rounded-lg border border-[#DDD5C7] bg-[#FFFCF6] space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="text-xs font-semibold text-[#30342F]">
+                          {isHi ? 'सैंपल डेमो डेटा रीसेट करें' : 'Reset Demo Data'}
+                        </p>
+                        <p className="text-xs text-[#5A6056]">
+                          {isHi
+                            ? 'केवल इस ब्राउज़र में सहेजे गए डेमो बदलाव हटेंगे; असली Firebase डेटा सुरक्षित रहेगा।'
+                            : 'Discards local Pharmacy demo changes in this browser and restores default sample records. Real Firebase data is never affected.'}
+                        </p>
+                      </div>
+                      {!confirmResetDemo && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmResetDemo(true)}
+                          className="min-h-[38px] px-3.5 border border-[#CFC6B6] rounded-md text-xs font-medium text-[#30342F] hover:bg-[#F3EDE2] inline-flex items-center gap-1.5"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>{txt.resetDemo}</span>
+                        </button>
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onResetDemo();
-                        flashSaved(isHi ? 'डेमो डेटा रीसेट हो गया।' : 'Sample data reset.');
-                      }}
-                      className="min-h-[38px] px-3.5 border border-[#CFC6B6] rounded-md text-xs font-medium text-[#30342F] hover:bg-[#F3EDE2] inline-flex items-center gap-1.5"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>{txt.resetDemo}</span>
-                    </button>
+                    {confirmResetDemo && (
+                      <div className="rounded-md border border-[#C94B4B]/40 bg-[#C94B4B]/8 p-3 flex flex-wrap items-center justify-between gap-2.5">
+                        <span className="text-xs font-medium text-[#8C2626]">
+                          {isHi
+                            ? 'क्या आप वाकई सभी डेमो बदलाव हटाकर डिफ़ॉल्ट डेटा वापस लाना चाहते हैं?'
+                            : 'Discard all Pharmacy demo changes and restore defaults?'}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmResetDemo(false)}
+                            className="min-h-[34px] px-3 border border-[#CFC6B6] rounded-md text-xs font-medium text-[#30342F] bg-[#FFFCF6] hover:bg-[#F3EDE2]"
+                          >
+                            {isHi ? 'रद्द करें' : 'Cancel'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onResetDemo();
+                              setConfirmResetDemo(false);
+                              flashSaved(isHi ? 'डेमो डेटा रीसेट हो गया।' : 'Demo data reset to defaults.');
+                            }}
+                            className="min-h-[34px] px-3 border border-[#C94B4B] rounded-md text-xs font-semibold text-[#FFFCF6] bg-[#B43B3B] hover:bg-[#992F2F] inline-flex items-center gap-1.5"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>{isHi ? 'हाँ, रीसेट करें' : 'Confirm Reset'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

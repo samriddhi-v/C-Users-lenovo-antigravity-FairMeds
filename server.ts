@@ -14,6 +14,11 @@ const PORT = Number(process.env.PORT) || 3000;
 
 app.use(express.json({ limit: "20mb" }));
 
+app.post("/api/medicines/discover", async (req, res) => {
+  const result = await handleAiAction("medicine-discover", req.body);
+  return res.status(result.status).json(result.body);
+});
+
 app.post("/api/ai/:action", async (req, res) => {
   const result = await handleAiAction(req.params.action, req.body);
   return res.status(result.status).json(result.body);

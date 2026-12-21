@@ -5,6 +5,12 @@ import {
   type FunctionDeclaration,
   type GenerateContentResponse,
 } from "@google/genai";
+import {
+  detectMitraLanguage,
+  extractTrailingLanguageTag,
+  getLanguageMeta,
+} from "../lib/mitraLanguage.ts";
+import { isSafeHttpUrl } from "../lib/medicineSearch.ts";
 
 export type AiActionName =
   | "identify-medicine"
@@ -13,6 +19,7 @@ export type AiActionName =
   | "voice-stock"
   | "scan-prescription"
   | "interpret-pool-demand"
+  | "medicine-discover"
   | "assistant";
 
 export interface AiHandlerResult {
@@ -21,6 +28,7 @@ export interface AiHandlerResult {
 }
 
 const DEFAULT_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash";
+const DISCOVERY_MODEL = "gemini-helium";
 const FALLBACK_MODELS = [
   "gemini-3.5-flash-lite",
   "gemini-3-flash-preview",
@@ -33,12 +41,28 @@ Pan-D, Pantocid-D, Pantoprazole + Domperidone, Telma 40, Telmisartan, Glycomet-G
 Azithral 500, Azee 500, Azithromycin, Montair LC, Montelukast + Levocetirizine, Shelcal 500, Ascoril LS,
 strip, patta, box, bottle, tube, vial, batch no, expiry, MRP, PTR.`;
 
-function getAiClient(): GoogleGenAI {
+// Bounded in-memory TTL cache for external Google medicine discovery queries.
+interface DiscoveryCacheEntry {
+  expiresAt: number;
+  payload: Record<string, unknown>;
+}
+const DISCOVERY_CACHE_TTL_MS = 10 * 60 * 1000;
+const DISCOVERY_CACHE_MAX = 200;
+const discoveryCache = new Map<string, DiscoveryCacheEntry>();
+
+function isAiKeyConfigured(): boolean {
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === "MY_GEMINI_API_KEY") {
+  return Boolean(apiKey && apiKey.trim() && apiKey !== "MY_GEMINI_API_KEY");
+}
+
+function getAiClient(): GoogleGenAI {
+  if (!isAiKeyConfigured()) {
     throw new Error("GEMINI_API_KEY is not configured on the server.");
   }
-  return new GoogleGenAI({ apiKey });
+  return new GoogleGenAI({
+    apiKey: process.env.GEMINI_API_KEY,
+    httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+  });
 }
 
 function parseJsonResponse<T>(rawText: string | undefined, fallback: T): T {
@@ -327,21 +351,62 @@ async function handleTranscribeAudio(body: Record<string, unknown>): Promise<AiH
         parts: [
           { inlineData: { mimeType, data: cleanB64 } },
           {
-            text: `Transcribe this Indian pharmacy/clinic spoken Hindi, English, or Hinglish voice command accurately. Return ONLY the clean transcript text without commentary. ${INDIAN_MEDICINE_VOCAB}`,
+            text: `Listen carefully to this spoken Indian pharmacy, clinic, or patient voice message.
+Tasks:
+1. Transcribe EXACTLY what the speaker said WITHOUT translating it.
+2. Preserve mixed-language / code-switched speech (e.g., Hinglish like "Mere paas kitni Dolo 650 expire hone wali hain?").
+3. For native Indian languages (Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia, Urdu), preserve the spoken language accurately in its natural script (or Romanised Hinglish if the speaker mixes English pharmacy terms naturally).
+4. Identify the primary language code from: en, hi, hinglish, bn, ta, te, mr, gu, kn, ml, pa, or, ur, unknown.
+5. Set isMixedLanguage = true if the speaker mixes two or more languages (e.g., Hindi + English).
+${INDIAN_MEDICINE_VOCAB}`,
           },
         ],
       },
     ],
+    config: {
+      responseMimeType: "application/json",
+      responseJsonSchema: {
+        type: "object",
+        properties: {
+          transcript: { type: "string" },
+          detectedLanguage: { type: "string" },
+          languageLabel: { type: "string" },
+          isMixedLanguage: { type: "boolean" },
+        },
+        required: ["transcript", "detectedLanguage", "languageLabel", "isMixedLanguage"],
+      },
+    },
   });
 
-  const transcript = extractTextParts(response);
+  const raw = extractTextParts(response);
+  const parsed = parseJsonResponse<{
+    transcript?: string;
+    detectedLanguage?: string;
+    languageLabel?: string;
+    isMixedLanguage?: boolean;
+  }>(raw, { transcript: raw });
+
+  const transcript = (parsed.transcript || "").trim();
   if (!transcript) {
     return {
       status: 422,
       body: { error: "Could not hear speech clearly. Please speak again." },
     };
   }
-  return { status: 200, body: { transcript } };
+
+  const localDetect = detectMitraLanguage(transcript);
+  const code = (parsed.detectedLanguage || localDetect.code || "en").toLowerCase();
+  const meta = getLanguageMeta(code);
+
+  return {
+    status: 200,
+    body: {
+      transcript,
+      detectedLanguage: code,
+      languageLabel: parsed.languageLabel?.trim() || meta.label,
+      isMixedLanguage: Boolean(parsed.isMixedLanguage || localDetect.isMixed),
+    },
+  };
 }
 
 async function handleVoiceStock(body: Record<string, unknown>): Promise<AiHandlerResult> {
@@ -541,6 +606,146 @@ Extract medicine name, composition if known, strength, dosageForm, packSize, num
   return { status: 200, body: parsed };
 }
 
+async function handleMedicineDiscover(body: Record<string, unknown>): Promise<AiHandlerResult> {
+  const rawQuery = typeof body.query === "string" ? body.query : "";
+  const query = rawQuery.replace(/[\x00-\x1F\x7F]/g, " ").replace(/\s+/g, " ").trim();
+
+  if (query.length < 2) {
+    return {
+      status: 400,
+      body: {
+        error: "Enter at least 2 characters to search medicines.",
+        externalStatus: "skipped",
+        suggestions: [],
+      },
+    };
+  }
+  if (query.length > 80) {
+    return {
+      status: 400,
+      body: {
+        error: "Medicine query is too long.",
+        externalStatus: "skipped",
+        suggestions: [],
+      },
+    };
+  }
+
+  if (!isAiKeyConfigured()) {
+    return {
+      status: 200,
+      body: {
+        externalStatus: "unavailable",
+        configured: false,
+        suggestions: [],
+        message: "External Google medicine discovery is currently unavailable. Showing FairMeds catalogue matches only.",
+      },
+    };
+  }
+
+  const cacheKey = query.toLowerCase();
+  const cached = discoveryCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { status: 200, body: { ...cached.payload, cached: true } };
+  }
+
+  try {
+    const ai = getAiClient();
+    const interaction = await ai.interactions.create({
+      model: DISCOVERY_MODEL,
+      system_instruction: `You help users discover REAL medicine names (brands or generics sold in India) using Google Search grounding.
+Strict Rules:
+1. Only include medicine names clearly grounded in Google Search results. NEVER invent or guess medicine names.
+2. NEVER claim pharmacy stock availability, prices as live stock, diagnoses, or clinical substitutions.
+3. Return ONLY a valid JSON object matching:
+   {"suggestions":[{"name":"...","genericName":"...","strength":"...","dosageForm":"...","manufacturer":"..."}]}
+4. Return at most 5 distinct suggestions. If no reliable real medicine matches are found, return {"suggestions":[]}.`,
+      input: `Find real medicines (brand or generic name, active composition, common strength, dosage form, manufacturer if confirmed) matching the user query: "${query}" in India.`,
+      tools: [{ type: "google_search" }],
+      store: false,
+    });
+
+    const citations: Array<{ url: string; title?: string }> = [];
+    const seenUrls = new Set<string>();
+    for (const step of interaction.steps ?? []) {
+      if (step.type === "model_output") {
+        for (const block of step.content ?? []) {
+          if (block.type === "text") {
+            for (const ann of block.annotations ?? []) {
+              if (ann.type === "url_citation" && ann.url && isSafeHttpUrl(ann.url) && !seenUrls.has(ann.url)) {
+                seenUrls.add(ann.url);
+                citations.push({ url: ann.url, title: ann.title });
+              }
+            }
+          }
+        }
+      }
+    }
+
+    const rawText = interaction.output_text || "";
+    const parsed = parseJsonResponse<{
+      suggestions?: Array<{
+        name?: string;
+        genericName?: string;
+        strength?: string;
+        dosageForm?: string;
+        manufacturer?: string;
+      }>;
+    }>(rawText, { suggestions: [] });
+
+    const seenNames = new Set<string>();
+    const cleanSuggestions = (Array.isArray(parsed.suggestions) ? parsed.suggestions : [])
+      .map((item) => ({
+        name: typeof item.name === "string" ? item.name.trim() : "",
+        genericName: typeof item.genericName === "string" ? item.genericName.trim() : undefined,
+        strength: typeof item.strength === "string" ? item.strength.trim() : undefined,
+        dosageForm: typeof item.dosageForm === "string" ? item.dosageForm.trim() : undefined,
+        manufacturer: typeof item.manufacturer === "string" ? item.manufacturer.trim() : undefined,
+        citations: citations.slice(0, 2),
+      }))
+      .filter((item) => {
+        if (item.name.length < 2 || item.name.length > 90) return false;
+        const key = item.name.toLowerCase();
+        if (seenNames.has(key)) return false;
+        seenNames.add(key);
+        return true;
+      })
+      .slice(0, 5);
+
+    const payload: Record<string, unknown> = {
+      externalStatus: "ok",
+      configured: true,
+      source: "google_search",
+      suggestions: cleanSuggestions,
+      citations: citations.slice(0, 5),
+      disclaimer:
+        "External discovery results are sourced via Google Search and are not verified FairMeds pharmacy stock.",
+    };
+
+    if (discoveryCache.size >= DISCOVERY_CACHE_MAX) {
+      const oldestKey = discoveryCache.keys().next().value;
+      if (oldestKey) discoveryCache.delete(oldestKey);
+    }
+    discoveryCache.set(cacheKey, {
+      expiresAt: Date.now() + DISCOVERY_CACHE_TTL_MS,
+      payload,
+    });
+
+    return { status: 200, body: payload };
+  } catch (err) {
+    console.error("medicine-discover error:", err instanceof Error ? err.message : err);
+    return {
+      status: 200,
+      body: {
+        externalStatus: "unavailable",
+        configured: true,
+        suggestions: [],
+        message: "External Google medicine discovery is temporarily unavailable. Showing FairMeds catalogue matches only.",
+      },
+    };
+  }
+}
+
 interface AssistantSnapshot {
   pharmacyName?: string;
   clinicName?: string;
@@ -559,7 +764,7 @@ interface AssistantSnapshot {
     expiryDate: string;
     daysLeft: number;
     quantity: number;
-    valueAtRisk: number;
+    valueAtRisk?: number;
     status: string;
   }>;
   invoices?: Array<{
@@ -571,41 +776,77 @@ interface AssistantSnapshot {
   }>;
   requirements?: Array<{
     medicineName: string;
-    quantity: number;
+    quantity?: number;
+    requestedQty?: number;
+    department?: string;
     urgency: string;
     status: string;
   }>;
+  supplierOrders?: Array<{
+    orderNumber?: string;
+    supplierName?: string;
+    status: string;
+    expectedDeliveryDate?: string;
+    dateLabel?: string;
+    totalAmount?: number;
+    totalOrderedQty?: number;
+    totalReceivedQty?: number;
+    itemsSummary?: string;
+    disputeReason?: string;
+  }>;
+  rescueCases?: Array<{
+    medicineName?: string;
+    brandName?: string;
+    status: string;
+    recoveredAmount?: number;
+    quantity?: number;
+  }>;
+  publicListings?: Array<{
+    brandName: string;
+    composition: string;
+    strength?: string;
+    dosageForm?: string;
+    storeName: string;
+    locality: string;
+    city: string;
+    inStock: boolean;
+    lastVerifiedAt: string;
+    mrp?: number;
+    isSample?: boolean;
+  }>;
   rankedSuppliers?: Array<{
     name: string;
-    confirmedOrdersCount: number;
-    smoothedOnTimeRate: number;
-    smoothedCorrectRate: number;
-    deterministicScore: number;
+    confirmedOrdersCount?: number;
+    smoothedOnTimeRate?: number;
+    smoothedCorrectRate?: number;
+    deterministicScore?: number;
+    onTimeRate?: number;
+    accuracyRate?: number;
     drugLicenceStatus: string;
   }>;
-  reportsSummary?: {
-    stockValueCost: number;
-    stockValueMrp: number;
-    expiryRiskValue: number;
-    actualSavedValue: number;
-    totalPurchases: number;
-  };
+  reportsSummary?: Record<string, unknown>;
 }
 
 interface ChatHistoryTurn {
-  role: "mitra" | "user";
+  role: "mitra" | "user" | "assistant";
   text: string;
 }
 
 async function handleAssistant(body: Record<string, unknown>): Promise<AiHandlerResult> {
   const message = typeof body.message === "string" ? body.message : undefined;
   const language = body.language === "hi" ? "hi" : "en";
+  const hintLanguage = typeof body.detectedLanguage === "string" ? body.detectedLanguage : undefined;
   const currentSection = typeof body.currentSection === "string" ? body.currentSection : "home";
   const selectedContext =
     body.selectedContext && typeof body.selectedContext === "object"
       ? (body.selectedContext as { medicineName?: string; batchNumber?: string })
       : {};
-  const userRole = typeof body.userRole === "string" ? body.userRole : "pharmacist";
+  const userRoleRaw = typeof body.userRole === "string" ? body.userRole : "pharmacist";
+  const userRole: "pharmacist" | "clinic" | "patient" =
+    userRoleRaw === "clinic" ? "clinic" : userRoleRaw === "patient" ? "patient" : "pharmacist";
+  const isClinic = userRole === "clinic";
+  const isPatient = userRole === "patient";
+
   const fileBase64 = typeof body.fileBase64 === "string" ? body.fileBase64 : undefined;
   const mimeType = typeof body.mimeType === "string" ? body.mimeType : undefined;
   const snapshot =
@@ -614,7 +855,11 @@ async function handleAssistant(body: Record<string, unknown>): Promise<AiHandler
       : undefined;
   const history = Array.isArray(body.history)
     ? (body.history as ChatHistoryTurn[]).filter(
-        (h) => h && (h.role === "user" || h.role === "mitra") && typeof h.text === "string" && h.text.trim()
+        (h) =>
+          h &&
+          (h.role === "user" || h.role === "mitra" || h.role === "assistant") &&
+          typeof h.text === "string" &&
+          h.text.trim()
       )
     : [];
 
@@ -623,95 +868,147 @@ async function handleAssistant(body: Record<string, unknown>): Promise<AiHandler
   }
 
   const ai = getAiClient();
-  const isClinic = userRole === "clinic";
+  const detectedLocal = detectMitraLanguage(message || "", language);
 
-  const functionDeclarations: FunctionDeclaration[] = [
-    {
-      name: "get_inventory_records",
-      description: isClinic
-        ? "Read the clinic dispensary's formulary stock, low-stock items, expiring stock, and medicine requirements."
-        : "Read the pharmacy's actual inventory, low-stock items, or near-expiry batches.",
-      parametersJsonSchema: {
-        type: "object",
-        properties: {
-          filter: {
-            type: "string",
-            enum: ["all", "low", "expiring", "out"],
+  const functionDeclarations: FunctionDeclaration[] = isPatient
+    ? [
+        {
+          name: "get_public_availability",
+          description:
+            "Read FairMeds public pharmacy availability listings (live verified or labeled sample demo listings) for medicine discovery. Never invents availability.",
+          parametersJsonSchema: {
+            type: "object",
+            properties: {
+              medicineQuery: { type: "string" },
+              locationQuery: { type: "string" },
+              onlyInStock: { type: "boolean" },
+            },
           },
-          medicineQuery: { type: "string" },
-          withinDays: { type: "number" },
         },
-        required: ["filter"],
-      },
-    },
-    {
-      name: "get_supplier_records",
-      description: "Read deterministic FairReach supplier rankings and confirmed order counts.",
-      parametersJsonSchema: {
-        type: "object",
-        properties: {
-          topN: { type: "number" },
+        {
+          name: "prepare_ui_action",
+          description:
+            "Prepare a medicine search shortcut for the patient to run in the Patient portal. Never claims medical advice or substitutions.",
+          parametersJsonSchema: {
+            type: "object",
+            properties: {
+              actionType: { type: "string", enum: ["search_medicine"] },
+              medicineName: { type: "string" },
+            },
+            required: ["actionType", "medicineName"],
+          },
         },
-      },
-    },
-    {
-      name: "get_financial_and_invoice_summary",
-      description: isClinic
-        ? "Read clinic dispensary stock value, expiry risk, and requirement summaries."
-        : "Read actual stock values, saved money, expiry risk, and recent invoices.",
-      parametersJsonSchema: {
-        type: "object",
-        properties: {
-          invoiceQuery: { type: "string" },
+      ]
+    : [
+        {
+          name: "get_inventory_records",
+          description: isClinic
+            ? "Read the clinic dispensary's formulary stock, low-stock/out-of-stock items, expiring batches, medicine requirements, and active supplier orders."
+            : "Read the pharmacy's actual inventory, low-stock/out-of-stock items, near-expiry batches, active supplier orders, and Rescue cases.",
+          parametersJsonSchema: {
+            type: "object",
+            properties: {
+              filter: {
+                type: "string",
+                enum: ["all", "low", "expiring", "out", "orders", "rescue"],
+              },
+              medicineQuery: { type: "string" },
+              withinDays: { type: "number" },
+            },
+            required: ["filter"],
+          },
         },
-      },
-    },
-    {
-      name: "prepare_ui_action",
-      description:
-        "Prepare a navigation suggestion OR a prefilled Add Stock / Requirement / Group Order draft for human review and confirmation. Never modifies data autonomously.",
-      parametersJsonSchema: {
-        type: "object",
-        properties: {
-          actionType: {
-            type: "string",
-            enum: ["navigate", "prefill_add_stock", "prefill_pool_demand"],
+        {
+          name: "get_supplier_records",
+          description: "Read supplier rankings, verified status, and open/pending supplier orders.",
+          parametersJsonSchema: {
+            type: "object",
+            properties: {
+              topN: { type: "number" },
+            },
           },
-          section: {
-            type: "string",
-            enum: isClinic
-              ? ["overview", "formulary", "requirements", "suppliers_orders", "reports"]
-              : ["home", "my_stock", "stock_management", "find_medicines", "suppliers_orders", "reports"],
-          },
-          subAction: {
-            type: "string",
-            enum: ["add", "invoice", "barcode", "edit", "activity"],
-          },
-          filter: {
-            type: "string",
-            enum: ["all", "low", "expiring", "out"],
-          },
-          medicineName: { type: "string" },
-          quantity: { type: "number" },
-          expiryDate: { type: "string" },
-          batchNumber: { type: "string" },
         },
-        required: ["actionType"],
-      },
-    },
-  ];
+        {
+          name: "get_financial_and_invoice_summary",
+          description: isClinic
+            ? "Read clinic dispensary stock value, expiry risk, requirements, and order summaries."
+            : "Read actual stock values, saved money, expiry risk, Rescue savings, and recent invoices.",
+          parametersJsonSchema: {
+            type: "object",
+            properties: {
+              invoiceQuery: { type: "string" },
+            },
+          },
+        },
+        {
+          name: "prepare_ui_action",
+          description:
+            "Prepare a navigation suggestion OR a prefilled Add Stock / Requirement / Group Order draft for human review and confirmation. Never modifies data autonomously.",
+          parametersJsonSchema: {
+            type: "object",
+            properties: {
+              actionType: {
+                type: "string",
+                enum: ["navigate", "prefill_add_stock", "prefill_pool_demand"],
+              },
+              section: {
+                type: "string",
+                enum: isClinic
+                  ? ["dashboard", "inventory", "expiry", "requirements", "orders", "reports"]
+                  : ["home", "my_stock", "stock_management", "find_medicines", "suppliers_orders", "reports"],
+              },
+              subAction: {
+                type: "string",
+                enum: ["add", "invoice", "barcode", "edit", "activity"],
+              },
+              filter: {
+                type: "string",
+                enum: ["all", "low", "expiring", "out"],
+              },
+              medicineName: { type: "string" },
+              quantity: { type: "number" },
+              expiryDate: { type: "string" },
+              batchNumber: { type: "string" },
+            },
+            required: ["actionType"],
+          },
+        },
+      ];
+
+  const workspaceRoleLabel = isClinic
+    ? "Clinic Dispensary"
+    : isPatient
+    ? "Patient Discovery Portal"
+    : "Independent Pharmacy";
 
   const systemInstruction = `You are Mitra, the warm, calm, trustworthy botanical firefly AI companion inside FairMeds.
-Workspace & Role: User role is "${userRole}" (${isClinic ? "Clinic Dispensary" : "Independent Pharmacy"}).
-You have read-only access to the workspace's live records via tool calls, and you can prepare navigation or prefilled form drafts that ALWAYS require explicit human review and confirmation.
-Strict Rules:
-1. NEVER invent stock quantities, supplier rankings, expiry dates, or savings numbers. Always call tools to inspect live records before answering quantitative questions.
-2. NEVER autonomously modify inventory, approve orders, or make purchases.
-3. NEVER diagnose medical conditions, prescribe medicines, or recommend clinical substitutions.
-4. Match the user's language cleanly (English, Hindi in Devanagari, or Hinglish). Keep replies practical, warm, and concise (2-5 short sentences).`;
+Workspace & Role: "${userRole}" (${workspaceRoleLabel}).
+You have read-only access to live workspace records via tool calls.
 
-  const contents: Content[] = history.slice(-8).map((turn) => ({
-    role: turn.role === "mitra" ? "model" : "user",
+MULTILINGUAL RULES (HIGHEST PRIORITY):
+1. ALWAYS automatically detect the language of the user's latest message — DO NOT wait for a UI language toggle!
+2. Supported naturally: English, Hindi (Devanagari), Romanised Hindi, Hinglish (Hindi+English code-switching), and regional Indian languages (Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia, Urdu, etc.).
+3. Reply in the EXACT language and style the user used in their latest message:
+   - If they write in Hinglish/Romanised Hindi (e.g. "Mere paas kitni medicines expire hone wali hain?"), reply in natural Hinglish or Hindi (match their script nicely — Romanised Hinglish for Hinglish questions is easiest and friendliest).
+   - If they write in Devanagari Hindi, reply in Devanagari Hindi.
+   - If they write in a regional language (e.g. Tamil, Bengali, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi), reply in that same language.
+   - If they switch language mid-conversation (e.g. English -> "Ab mujhe low stock bhi batao"), immediately follow their new language while keeping the conversation context!
+   - If they explicitly ask for a different language (e.g. "Answer in English" or "Tamil mein batao"), respect that request.
+   - Do NOT unnecessarily switch back to English unless the user writes in English or asks for English.
+4. Only use the Preferred UI Language as a fallback when the user message itself has no clear language signal (e.g. just an attachment or a single ambiguous medicine name).
+5. If language or operational intent is genuinely uncertain, ask a brief, polite clarification instead of guessing critical inventory/order details.
+6. At the VERY END of your response on its own line, append exactly ONE tag: [[LANG:<code>|<label>]] where <code> is one of en, hi, hinglish, bn, ta, te, mr, gu, kn, ml, pa, or, ur, unknown (e.g. [[LANG:hinglish|Hinglish]] or [[LANG:hi|Hindi]] or [[LANG:ta|Tamil]]). The app removes this tag before displaying your text.
+
+GROUNDING & SAFETY RULES:
+1. NEVER invent stock counts, supplier rankings, expiry dates, invoice amounts, or pharmacy availability. Always call tools before answering data questions.
+2. If underlying records are missing, stale, or unavailable, state that honestly in the user's language (never fabricate a translated number!).
+3. For Patient mode: explicitly distinguish labeled sample/demo stores from live verified pharmacies when applicable. Remind patients to call the pharmacy to confirm stock before visiting.
+4. NEVER autonomously modify inventory, approve orders, or place purchases.
+5. NEVER diagnose medical conditions, prescribe medicines, or recommend clinical substitutions.
+6. Keep answers natural, conversational, practical, and concise (2–5 short sentences or crisp bullets).`;
+
+  const contents: Content[] = history.slice(-10).map((turn) => ({
+    role: turn.role === "user" ? "user" : "model",
     parts: [{ text: turn.text }],
   }));
 
@@ -720,8 +1017,9 @@ Strict Rules:
     {
       text: `Current Page: ${currentSection}
 Selected Context: ${JSON.stringify(selectedContext)}
-Preferred UI Language: ${language}
-User Request: "${(message || "Please review this uploaded image/document.").trim()}"`,
+UI Toggle (fallback only): ${language}
+Local Language Hint: ${hintLanguage || detectedLocal.code} (${detectedLocal.label}${detectedLocal.isMixed ? ", mixed" : ""})
+User Message: "${(message || "Please review this uploaded image/document.").trim()}"`,
     },
   ];
   contents.push({ role: "user", parts: currentParts as never });
@@ -736,10 +1034,52 @@ User Request: "${(message || "Please review this uploaded image/document.").trim
       return { error: `Malformed arguments for tool "${name}". Expected a JSON object.` };
     }
     const args = (rawArgs as Record<string, unknown>) || {};
+
+    if (name === "get_public_availability") {
+      const listings = snapshot?.publicListings || [];
+      const mq = String(args.medicineQuery || "").trim().toLowerCase();
+      const lq = String(args.locationQuery || "").trim().toLowerCase();
+      const onlyInStock = Boolean(args.onlyInStock);
+
+      const matched = listings
+        .filter((item) => {
+          if (onlyInStock && !item.inStock) return false;
+          if (
+            mq &&
+            !item.brandName.toLowerCase().includes(mq) &&
+            !item.composition.toLowerCase().includes(mq)
+          ) {
+            return false;
+          }
+          if (
+            lq &&
+            !item.locality.toLowerCase().includes(lq) &&
+            !item.city.toLowerCase().includes(lq) &&
+            !item.storeName.toLowerCase().includes(lq)
+          ) {
+            return false;
+          }
+          return true;
+        })
+        .slice(0, 15);
+
+      return {
+        totalPublishedListings: listings.length,
+        containsSampleData: listings.some((l) => Boolean(l.isSample)),
+        matchedListings: matched,
+        note:
+          matched.length === 0
+            ? "No matching records in the current public listing dataset. Do NOT claim the medicine is confirmed out of stock everywhere — tell the user availability is unknown or not listed here."
+            : "Availability reflects the last time each pharmacy verified its listing.",
+      };
+    }
+
     const meds = snapshot?.medicines || [];
     const batches = snapshot?.batches || [];
     const invoices = snapshot?.invoices || [];
     const requirements = snapshot?.requirements || [];
+    const orders = snapshot?.supplierOrders || [];
+    const rescueCases = snapshot?.rescueCases || [];
     const ranked = snapshot?.rankedSuppliers || [];
 
     if (name === "get_inventory_records") {
@@ -760,23 +1100,33 @@ User Request: "${(message || "Please review this uploaded image/document.").trim
 
       const expiringBatches = batches
         .filter((b) => b.quantity > 0 && b.status !== "rescued" && b.daysLeft <= withinDays)
-        .slice(0, 10);
+        .slice(0, 12);
+
+      const openOrders = orders.filter((o) =>
+        ["draft", "ordered", "partially_received", "disputed", "pending"].includes(o.status)
+      );
 
       return {
         workspaceName: snapshot?.clinicName || snapshot?.pharmacyName || "Workspace",
         totalMedicinesCount: meds.length,
-        lowStockCount: meds.filter((m) => m.totalQty <= m.reorderThreshold).length,
+        lowStockCount: meds.filter((m) => m.totalQty > 0 && m.totalQty <= m.reorderThreshold).length,
+        outOfStockCount: meds.filter((m) => m.totalQty <= 0).length,
+        expiringWithinDays: withinDays,
+        expiringCount: expiringBatches.length,
         matchedMedicines: matchedMeds,
         expiringBatches: filter === "expiring" || filter === "all" ? expiringBatches : [],
+        openOrders: openOrders.slice(0, 10),
         openRequirements: isClinic ? requirements.slice(0, 10) : undefined,
+        rescueCases: !isClinic ? rescueCases.slice(0, 10) : undefined,
       };
     }
 
     if (name === "get_supplier_records") {
       const topN = typeof args.topN === "number" ? args.topN : 5;
       return {
-        note: "Ranked deterministically using Bayesian-smoothed on-time and correct-delivery rates.",
+        note: "Supplier records come directly from the workspace directory.",
         suppliers: ranked.slice(0, topN),
+        openOrders: orders.slice(0, 10),
       };
     }
 
@@ -793,23 +1143,29 @@ User Request: "${(message || "Please review this uploaded image/document.").trim
       return {
         reports: snapshot?.reportsSummary || {},
         invoices: filteredInvoices,
+        rescueSummary: !isClinic ? rescueCases.slice(0, 6) : undefined,
         requirements: isClinic ? requirements.slice(0, 6) : undefined,
       };
     }
 
     if (name === "prepare_ui_action") {
       const actionType = String(args.actionType || "navigate");
-      if (actionType === "navigate") {
+      if (actionType === "search_medicine") {
+        draftAction = {
+          type: "search_medicine",
+          medicineName: String(args.medicineName || ""),
+        };
+      } else if (actionType === "navigate") {
         draftAction = {
           type: "navigate",
-          section: args.section || (isClinic ? "overview" : "home"),
+          section: args.section || (isClinic ? "dashboard" : "home"),
           subAction: args.subAction,
           filter: args.filter,
         };
       } else if (actionType === "prefill_add_stock") {
         draftAction = {
           type: "prefill_add_stock",
-          section: isClinic ? "formulary" : "stock_management",
+          section: isClinic ? "inventory" : "stock_management",
           subAction: args.expiryDate && !args.quantity ? "edit" : "add",
           stockDraft: {
             brandName: String(args.medicineName || ""),
@@ -898,8 +1254,6 @@ User Request: "${(message || "Please review this uploaded image/document.").trim
     }
   }
 
-  // If the 4-iteration tool limit was reached while the model was still requesting tools,
-  // run one final synthesis pass without tools so gathered data produces a grounded answer.
   if (toolIterations >= MAX_TOOL_ITERATIONS && (!replyText.trim() || loopContents.at(-1)?.role === "user")) {
     const { response: finalResp } = await generateWithFallback(
       ai,
@@ -918,19 +1272,31 @@ User Request: "${(message || "Please review this uploaded image/document.").trim
     }
   }
 
+  const parsedTag = extractTrailingLanguageTag(replyText);
+  const cleanedReply = parsedTag.text;
+  const finalLangCode = parsedTag.code || detectedLocal.code || language;
+  const finalLangMeta = getLanguageMeta(finalLangCode);
+
   const fallbackReply =
     draftAction
-      ? language === "hi"
+      ? finalLangCode === "hi"
         ? "मैंने आपके रिकॉर्ड देखकर एक ड्राफ़्ट तैयार किया है। कृपया समीक्षा करके पुष्टि करें।"
+        : finalLangCode === "hinglish"
+        ? "Maine aapke records dekh kar ek draft ready kar diya hai. Kripya review karke confirm karein."
         : "I checked your records and prepared a draft action below. Please review and confirm it."
-      : language === "hi"
+      : finalLangCode === "hi"
       ? "मैंने आपके कार्यस्थान के रिकॉर्ड जाँच लिए, पर पूरा उत्तर तैयार नहीं हो सका। कृपया थोड़ा और स्पष्ट प्रश्न पूछें।"
+      : finalLangCode === "hinglish"
+      ? "Maine aapke records check kar liye, par poora jawab taiyaar nahi ho paya. Kripya sawaal thoda aur clear poochein."
       : "I checked your workspace records, though I could not complete a full summary. Please try rephrasing your question.";
 
   return {
     status: 200,
     body: {
-      reply: replyText.trim() || fallbackReply,
+      reply: cleanedReply || fallbackReply,
+      detectedLanguage: finalLangCode,
+      languageLabel: parsedTag.label || finalLangMeta.label,
+      isMixedLanguage: finalLangCode === "hinglish" || detectedLocal.isMixed,
       draftAction,
       toolRoundsUsed: toolIterations,
     },
@@ -956,31 +1322,32 @@ export async function handleAiAction(
         return await handleScanPrescription(safeBody);
       case "interpret-pool-demand":
         return await handleInterpretPoolDemand(safeBody);
+      case "medicine-discover":
+        return await handleMedicineDiscover(safeBody);
       case "assistant":
         return await handleAssistant(safeBody);
       default:
         return { status: 404, body: { error: `Unknown AI endpoint: ${action}` } };
     }
   } catch (error) {
-    console.error(`AI action "${action}" error:`, error);
-    let message = error instanceof Error ? error.message : "AI service is temporarily unavailable.";
+    console.error(`AI action "${action}" error:`, error instanceof Error ? error.message : error);
     let status = 500;
-    if (message.trim().startsWith("{")) {
-      try {
-        const parsed = JSON.parse(message) as { error?: { code?: number; message?: string } };
-        if (typeof parsed?.error?.code === "number" && parsed.error.code >= 400 && parsed.error.code < 600) {
-          status = parsed.error.code;
-        }
-        if (parsed?.error?.message) {
-          message = parsed.error.message;
-        }
-      } catch {
-        // keep original message
-      }
-    } else if (message.includes("TimeoutError") || message.includes("aborted")) {
+    let publicMessage = "Assistant service is temporarily unavailable. Please try again.";
+    const rawMsg = error instanceof Error ? error.message : "";
+
+    if (rawMsg.includes("GEMINI_API_KEY is not configured")) {
+      status = 503;
+      publicMessage = "Live AI service is not configured right now.";
+    } else if (rawMsg.includes("TimeoutError") || rawMsg.includes("aborted")) {
       status = 504;
-      message = "AI request timed out. Please try again.";
+      publicMessage = "Request timed out. Please try again.";
+    } else if (rawMsg.includes("429") || rawMsg.includes("RESOURCE_EXHAUSTED")) {
+      status = 429;
+      publicMessage = "AI request limit reached. Please wait a moment and try again.";
+    } else if (rawMsg.includes("403") || rawMsg.includes("PERMISSION_DENIED") || rawMsg.includes("API_KEY_INVALID")) {
+      status = 503;
+      publicMessage = "Live AI service credentials are unavailable right now.";
     }
-    return { status, body: { error: message } };
+    return { status, body: { error: publicMessage } };
   }
 }

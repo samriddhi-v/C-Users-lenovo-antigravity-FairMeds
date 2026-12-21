@@ -139,7 +139,14 @@ export interface PublicAvailabilityItem {
   locality: string;
   city: string;
   timings: string;
+  // Optional forward-compatible public location/contact fields.
+  // Note: firestore.rules `isValidPublicAvailability` currently allows only the core required keys above
+  // (contactPhone, address, pinCode, latitude, longitude are not yet permitted in live Firestore writes).
   contactPhone?: string;
+  address?: string;
+  pinCode?: string;
+  latitude?: number;
+  longitude?: number;
   brandName: string;
   composition: string;
   strength: string;

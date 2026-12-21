@@ -26,6 +26,19 @@ export type ClinicType =
 
 export type ClinicRegistrationStatus = 'draft' | 'submitted' | 'verified';
 
+export type ClinicSection =
+  | 'dashboard'
+  | 'inventory'
+  | 'expiry'
+  | 'requirements'
+  | 'orders'
+  | 'reports'
+  | 'mitra'
+  | 'profile'
+  | 'staff'
+  | 'settings'
+  | 'help';
+
 export type ClinicMemberRole =
   | 'owner'
   | 'doctor'

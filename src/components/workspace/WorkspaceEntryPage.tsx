@@ -34,6 +34,9 @@ interface WorkspaceEntryPageProps {
   onEnterPharmacy: () => void;
   onEnterPatient: () => void;
   onEnterClinic: () => void;
+  onPreviewPharmacy?: () => void;
+  onPreviewPatient?: () => void;
+  onPreviewClinic?: () => void;
   onOpenAbout?: () => void;
 }
 
@@ -47,6 +50,9 @@ export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
   onEnterPharmacy,
   onEnterPatient,
   onEnterClinic,
+  onPreviewPharmacy,
+  onPreviewPatient,
+  onPreviewClinic,
 }) => {
   const hi = lang === 'hi';
 
@@ -61,6 +67,8 @@ export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
         : 'Track stock, catch expiring batches and order from verified suppliers.',
       action: hi ? 'फार्मेसी खोलें' : 'Enter pharmacy',
       onClick: onEnterPharmacy,
+      onPreview: onPreviewPharmacy,
+      previewLabel: hi ? 'डेमो प्रीव्यू खोलें (सैंपल डेटा)' : 'Open demo preview',
       art: (
         <PharmacyWorkspaceArt
           reduceMotion={reduceMotion}
@@ -86,6 +94,8 @@ export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
         : 'Find medicines with verified availability and read prescriptions clearly.',
       action: hi ? 'मरीज़ के रूप में जाएँ' : 'Enter patient',
       onClick: onEnterPatient,
+      onPreview: onPreviewPatient,
+      previewLabel: hi ? 'डेमो प्रीव्यू खोलें (सैंपल डेटा)' : 'Open demo preview',
       art: (
         <PatientWorkspaceArt
           reduceMotion={reduceMotion}
@@ -111,6 +121,8 @@ export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
         : 'Organise dispensary stock, monitor expiry and plan medicine orders.',
       action: hi ? 'क्लिनिक खोलें' : 'Enter clinic',
       onClick: onEnterClinic,
+      onPreview: onPreviewClinic,
+      previewLabel: hi ? 'डेमो प्रीव्यू खोलें (सैंपल डेटा)' : 'Open demo preview',
       art: (
         <ClinicWorkspaceArt
           reduceMotion={reduceMotion}
@@ -427,6 +439,15 @@ export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
                       <span>{domain.action}</span>
                       <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
                     </button>
+                    {domain.onPreview && (
+                      <button
+                        type="button"
+                        onClick={domain.onPreview}
+                        className={`fm-focus mt-2 text-xs font-medium underline underline-offset-4 opacity-80 hover:opacity-100 self-center transition-opacity ${domain.metaClass}`}
+                      >
+                        {domain.previewLabel}
+                      </button>
+                    )}
                   </article>
                 );
               })}

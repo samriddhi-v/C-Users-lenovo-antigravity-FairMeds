@@ -42,6 +42,8 @@ interface SuppliersOrdersPageProps {
   supplierOrders: SupplierOrder[];
   pools: ProcurementPoolItem[];
   poolRequests: PoolRequest[];
+  tabOverride?: 'suppliers' | 'group_orders';
+  tabNonce?: number;
   prefilledPoolDraft?: PoolPrefillDraft | null;
   onClearPoolPrefill?: () => void;
   onPlaceOrder: (supplier: SupplierProfile, itemsSummary: string, totalAmount: number) => Promise<void>;
@@ -57,6 +59,8 @@ export const SuppliersOrdersPage: React.FC<SuppliersOrdersPageProps> = ({
   supplierOrders,
   pools,
   poolRequests,
+  tabOverride,
+  tabNonce,
   prefilledPoolDraft,
   onClearPoolPrefill,
   onPlaceOrder,
@@ -65,7 +69,7 @@ export const SuppliersOrdersPage: React.FC<SuppliersOrdersPageProps> = ({
   onApproveRfq,
 }) => {
   const txt = getText(lang);
-  const [tab, setTab] = useState<'suppliers' | 'group_orders'>('suppliers');
+  const [tab, setTab] = useState<'suppliers' | 'group_orders'>(tabOverride || 'suppliers');
   const [search, setSearch] = useState('');
   const [rankMode, setRankMode] = useState<'fair' | 'distance' | 'orders'>('fair');
   const [onlyNewSmall, setOnlyNewSmall] = useState(false);
@@ -93,6 +97,12 @@ export const SuppliersOrdersPage: React.FC<SuppliersOrdersPageProps> = ({
   const [rfqReviewPool, setRfqReviewPool] = useState<ProcurementPoolItem | null>(null);
   const [rfqText, setRfqText] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (tabOverride) {
+      setTab(tabOverride);
+    }
+  }, [tabOverride, tabNonce]);
 
   useEffect(() => {
     if (prefilledPoolDraft) {

@@ -13,6 +13,11 @@ import {
 import { postJson } from '../lib/apiClient';
 import { daysUntil } from '../lib/demoStore';
 import { rankSuppliersDeterministically } from '../lib/fairReachRanking';
+import {
+  detectMitraLanguage,
+  extractTrailingLanguageTag,
+  getLanguageMeta,
+} from '../lib/mitraLanguage';
 import type {
   AssistantDraftAction,
   InvoiceRecord,
@@ -22,10 +27,10 @@ import type {
   RescueCase,
   SupplierOrder,
   SupplierProfile,
-  WorkspaceSection,
 } from '../types/fairmeds';
 import { MitraCharacter, type MitraExpression } from './MitraCharacter';
-import { VoiceCaptureButton } from './VoiceCaptureButton';
+import { MitraSpeakButton } from './MitraSpeakButton';
+import { VoiceCaptureButton, type VoiceTranscriptMeta } from './VoiceCaptureButton';
 
 interface MitraAssistantProps {
   lang: Language;
@@ -52,6 +57,8 @@ interface MitraAssistantProps {
 interface ChatTurn {
   role: 'mitra' | 'user';
   text: string;
+  langCode?: string;
+  langLabel?: string;
   attachmentName?: string;
   draftAction?: AssistantDraftAction | null;
 }
@@ -235,6 +242,21 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
         status: i.status,
       })),
       requirements: clinicRequirements,
+      supplierOrders: supplierOrders.slice(0, 20).map((o) => ({
+        orderNumber: o.id,
+        supplierName: o.supplierName,
+        status: o.status,
+        dateLabel: o.dateLabel,
+        totalAmount: o.totalAmount,
+        itemsSummary: o.itemsSummary,
+        disputeReason: o.disputeReason,
+      })),
+      rescueCases: rescueCases.slice(0, 20).map((r) => ({
+        medicineName: r.brandName,
+        status: r.status,
+        recoveredAmount: r.recoveredAmount,
+        quantity: r.quantity,
+      })),
       rankedSuppliers: rankedSuppliers.map((r) => ({
         name: r.supplier.name,
         confirmedOrdersCount: r.confirmedOrdersCount,
@@ -251,7 +273,7 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
         totalPurchases: Math.round(totalPurchases),
       },
     };
-  }, [medicines, batches, invoices, rescueCases, rankedSuppliers, clinicRequirements, workspaceName, userRole]);
+  }, [medicines, batches, invoices, rescueCases, supplierOrders, rankedSuppliers, clinicRequirements, workspaceName, userRole]);
 
   const handleAttachment = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -266,15 +288,50 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
     reader.readAsDataURL(f);
   };
 
-  const askMitra = async (textOverride?: string) => {
+  const buildHonestPharmacyFallback = (queryText: string) => {
+    const detected = detectMitraLanguage(queryText, lang);
+    const lowCount = medicines.filter((m) => m.totalQty > 0 && m.totalQty <= m.reorderThreshold).length;
+    const outCount = medicines.filter((m) => m.totalQty <= 0).length;
+    const expCount = batches.filter(
+      (b) => b.quantity > 0 && b.status !== 'rescued' && daysUntil(b.expiryDate) <= 90
+    ).length;
+    const openOrders = supplierOrders.filter((o) =>
+      ['pending', 'ordered', 'partially_received', 'disputed'].includes(o.status)
+    ).length;
+
+    if (detected.code === 'hi') {
+      return {
+        code: 'hi',
+        label: 'Hindi',
+        text: `लाइव AI सेवा अभी उपलब्ध नहीं है, पर आपके वास्तविक रिकॉर्ड का सारांश यह है:\n• कुल दवाइयाँ: ${medicines.length}\n• कम स्टॉक: ${lowCount}, समाप्त: ${outCount}\n• 90 दिनों में एक्सपायर होने वाले बैच: ${expCount}\n• खुले ऑर्डर: ${openOrders}`,
+      };
+    }
+    if (detected.code === 'hinglish') {
+      return {
+        code: 'hinglish',
+        label: 'Hinglish',
+        text: `Live AI abhi unavailable hai, par aapke real store records ka summary yeh hai:\n• Total medicines: ${medicines.length}\n• Low stock: ${lowCount}, Out of stock: ${outCount}\n• 90 din mein expire hone wale batches: ${expCount}\n• Pending/open orders: ${openOrders}`,
+      };
+    }
+    return {
+      code: 'en',
+      label: 'English',
+      text: `Live AI is unavailable right now, so here is a direct summary from your current records:\n• Total medicines: ${medicines.length}\n• Low stock: ${lowCount}, Out of stock: ${outCount}\n• Batches expiring within 90 days: ${expCount}\n• Open supplier orders: ${openOrders}`,
+    };
+  };
+
+  const askMitra = async (textOverride?: string, voiceMeta?: VoiceTranscriptMeta) => {
     const q = (textOverride ?? input).trim();
     if ((!q && !attachBase64) || loading) return;
 
     const currentAttachName = attachName;
     const currentAttachBase64 = attachBase64;
     const currentAttachMime = attachMime;
+    const detected = detectMitraLanguage(q, lang);
+    const userLangCode = voiceMeta?.detectedLanguage || detected.code;
+    const userLangLabel = voiceMeta?.languageLabel || detected.label;
 
-    const historySnapshot = messages.slice(-8).map((m) => ({
+    const historySnapshot = messages.slice(-10).map((m) => ({
       role: m.role,
       text: m.text,
     }));
@@ -284,6 +341,8 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
       {
         role: 'user',
         text: q || `Uploaded file: ${currentAttachName}`,
+        langCode: userLangCode,
+        langLabel: userLangLabel,
         attachmentName: currentAttachName || undefined,
       },
     ]);
@@ -296,11 +355,14 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
     try {
       const data = await postJson<{
         reply?: string;
+        detectedLanguage?: string;
+        languageLabel?: string;
         draftAction?: AssistantDraftAction | null;
       }>('/api/ai/assistant', {
         message: q,
         history: historySnapshot,
         language: lang,
+        detectedLanguage: userLangCode,
         currentSection,
         selectedContext,
         userRole,
@@ -309,28 +371,36 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
         snapshot: liveSnapshot,
       });
 
+      const clean = extractTrailingLanguageTag(data.reply || '');
+      const replyCode = data.detectedLanguage || clean.code || userLangCode;
+      const replyLabel = data.languageLabel || clean.label || getLanguageMeta(replyCode).label;
+
       setMessages((prev) => [
         ...prev,
         {
           role: 'mitra',
           text:
-            data.reply ||
-            (lang === 'hi'
+            clean.text ||
+            (replyCode === 'hi'
               ? 'मैंने विवरण जाँच लिए हैं। बताइए आगे क्या मदद करूँ?'
+              : replyCode === 'hinglish'
+              ? 'Maine details check kar liye hain. Batayein aage kya madad karun?'
               : 'I checked your workspace details. How can I help next?'),
+          langCode: replyCode,
+          langLabel: replyLabel,
           draftAction: data.draftAction || null,
         },
       ]);
       flashExpression('responding', 2800);
-    } catch (err) {
+    } catch {
+      const fb = buildHonestPharmacyFallback(q);
       setMessages((prev) => [
         ...prev,
         {
           role: 'mitra',
-          text:
-            err instanceof Error
-              ? `Could not reach Mitra right now (${err.message}). Please try again.`
-              : 'Mitra is temporarily unavailable. Please try again.',
+          text: fb.text,
+          langCode: fb.code,
+          langLabel: fb.label,
         },
       ]);
     } finally {
@@ -530,6 +600,14 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
                       </p>
                     )}
                     <p className="whitespace-pre-wrap">{m.text}</p>
+                    {m.role === 'mitra' && (
+                      <div className="mt-2 pt-1.5 border-t border-[#EAE3D7] flex flex-wrap items-center justify-between gap-2">
+                        <MitraSpeakButton text={m.text} langCode={m.langCode} />
+                        {m.langLabel && (
+                          <span className="text-[10px] text-[#5A6056]">{m.langLabel}</span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -654,11 +732,12 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
 
             <VoiceCaptureButton
               compact
+              lang={lang}
               label=""
-              onTranscript={(t) => askMitra(t)}
+              onTranscript={(t, meta) => void askMitra(t, meta)}
               onStateChange={setVoiceActive}
               onError={(err) =>
-                setMessages((prev) => [...prev, { role: 'mitra', text: err }])
+                setMessages((prev) => [...prev, { role: 'mitra', text: err, langCode: lang }])
               }
             />
 

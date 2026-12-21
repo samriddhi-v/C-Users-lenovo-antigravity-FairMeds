@@ -24,21 +24,31 @@ import {
 } from './catalogue';
 import type {
   ClinicBatch,
+  ClinicBatchStatus,
+  ClinicDisputeStatus,
+  ClinicFormularyStatus,
   ClinicMedicine,
+  ClinicMedicineCategory,
   ClinicMember,
   ClinicMemberRole,
   ClinicPermission,
   ClinicProfile,
   ClinicRegistrationStatus,
   ClinicRequirement,
+  ClinicRequirementStatus,
+  ClinicRequirementUrgency,
+  ClinicStockActionType,
   ClinicStockLog,
+  ClinicStorageCondition,
   ClinicSupplierOrder,
   ClinicSupplierOrderLineItem,
+  ClinicSupplierOrderStatus,
   ClinicSupplierReference,
   ClinicType,
   ClinicUnit,
 } from '../types/clinic';
 import type { Language, SupplierProfile } from '../types/fairmeds';
+import { formatIsoNowMinute } from './clinicUtils';
 
 /**
  * Re-export read-only central medicine catalogue utilities for future Clinic formulary lookup.
@@ -2098,4 +2108,1570 @@ export async function receiveClinicSupplierOrderLines(
 
   return { order: updatedOrder!, lineItems: updatedLines };
 }
+
+// ---------------------------------------------------------------------------
+// Medicine Master CRUD (Section 9: /clinics/{clinicId}/medicines/{medicineId})
+// ---------------------------------------------------------------------------
+
+const MEDICINE_CATEGORIES: readonly ClinicMedicineCategory[] = [
+  'essential',
+  'opd',
+  'emergency',
+  'injectable',
+  'consumable',
+  'vaccine',
+  'other',
+];
+
+const FORMULARY_STATUSES: readonly ClinicFormularyStatus[] = [
+  'preferred',
+  'restricted',
+  'non_formulary',
+  'discontinued',
+];
+
+const STORAGE_CONDITIONS: readonly ClinicStorageCondition[] = [
+  'room_temp',
+  'cool_dry',
+  'refrigerated',
+  'controlled',
+];
+
+const BATCH_STATUSES: readonly ClinicBatchStatus[] = [
+  'active',
+  'near_expiry',
+  'quarantined',
+  'expired',
+  'depleted',
+  'returned',
+];
+
+const REQ_URGENCIES: readonly ClinicRequirementUrgency[] = ['routine', 'priority', 'urgent'];
+
+const DISPUTE_STATUSES: readonly ClinicDisputeStatus[] = [
+  'none',
+  'open',
+  'under_review',
+  'resolved',
+];
+
+function assertOneOf<T extends string>(value: unknown, allowed: readonly T[], field: string): T {
+  if (typeof value !== 'string' || !allowed.includes(value as T)) {
+    throw new ClinicStoreError(
+      'CLINIC_VALIDATION_ERROR',
+      `${field} must be one of: ${allowed.join(', ')}.`
+    );
+  }
+  return value as T;
+}
+
+export interface CreateClinicMedicineInput {
+  brandName: string;
+  composition: string;
+  strength: string;
+  dosageForm: string;
+  packSize?: string;
+  manufacturer?: string;
+  barcode?: string;
+  unit: ClinicUnit;
+  category: ClinicMedicineCategory;
+  formularyStatus: ClinicFormularyStatus;
+  storageCondition?: ClinicStorageCondition;
+  rackLocation?: string;
+  minParLevel: number;
+  currentQty?: number;
+  referenceMrp?: number;
+}
+
+export interface UpdateClinicMedicineInput {
+  brandName?: string;
+  composition?: string;
+  strength?: string;
+  dosageForm?: string;
+  packSize?: string | null;
+  manufacturer?: string | null;
+  barcode?: string | null;
+  unit?: ClinicUnit;
+  category?: ClinicMedicineCategory;
+  formularyStatus?: ClinicFormularyStatus;
+  storageCondition?: ClinicStorageCondition | null;
+  rackLocation?: string | null;
+  minParLevel?: number;
+  referenceMrp?: number | null;
+}
+
+export async function createClinicMedicine(
+  clinicId: string,
+  input: CreateClinicMedicineInput
+): Promise<ClinicMedicine> {
+  requireVerifiedUser();
+  const validClinicId = validateClinicId(clinicId, 'clinicId');
+  const brandName = assertStringRange(input.brandName, 'brandName', 1, 140);
+  const composition = assertStringRange(input.composition, 'composition', 1, 200);
+  const strength = assertStringRange(input.strength, 'strength', 1, 60);
+  const dosageForm = assertStringRange(input.dosageForm, 'dosageForm', 1, 60);
+  const packSize = cleanOptionalString(input.packSize, 'packSize', 1, 60);
+  const manufacturer = cleanOptionalString(input.manufacturer, 'manufacturer', 1, 120);
+  const barcode = cleanOptionalString(input.barcode, 'barcode', 4, 40);
+  const unit = assertOneOf(input.unit, CLINIC_UNITS, 'unit');
+  const category = assertOneOf(input.category, MEDICINE_CATEGORIES, 'category');
+  const formularyStatus = assertOneOf(input.formularyStatus, FORMULARY_STATUSES, 'formularyStatus');
+  const storageCondition =
+    input.storageCondition !== undefined
+      ? assertOneOf(input.storageCondition, STORAGE_CONDITIONS, 'storageCondition')
+      : undefined;
+  const rackLocation = cleanOptionalString(input.rackLocation, 'rackLocation', 1, 60);
+  const minParLevel = assertNumberRange(input.minParLevel, 'minParLevel', 0, 1000000);
+  const currentQty =
+    input.currentQty !== undefined
+      ? assertNumberRange(input.currentQty, 'currentQty', 0, 10000000)
+      : 0;
+  const referenceMrp =
+    input.referenceMrp !== undefined
+      ? assertNumberRange(input.referenceMrp, 'referenceMrp', 0, 1000000)
+      : undefined;
+  const lastVerifiedAt = formatIsoNowMinute();
+
+  const medCol = collection(db, `clinics/${validClinicId}/medicines`);
+  const medRef = doc(medCol);
+  const path = `clinics/${validClinicId}/medicines/${medRef.id}`;
+
+  const docData: DocumentData = {
+    clinicId: validClinicId,
+    ownerId: validClinicId,
+    brandName,
+    composition,
+    strength,
+    dosageForm,
+    ...(packSize ? { packSize } : {}),
+    ...(manufacturer ? { manufacturer } : {}),
+    ...(barcode ? { barcode } : {}),
+    unit,
+    category,
+    formularyStatus,
+    ...(storageCondition ? { storageCondition } : {}),
+    ...(rackLocation ? { rackLocation } : {}),
+    minParLevel,
+    currentQty,
+    ...(referenceMrp !== undefined ? { referenceMrp } : {}),
+    lastVerifiedAt,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await runTransaction(db, async (tx) => {
+      tx.set(medRef, docData);
+    });
+  } catch (err) {
+    if (err instanceof ClinicStoreError) throw err;
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+
+  const nowIso = new Date().toISOString();
+  return {
+    id: medRef.id,
+    clinicId: validClinicId,
+    ownerId: validClinicId,
+    brandName,
+    composition,
+    strength,
+    dosageForm,
+    ...(packSize ? { packSize } : {}),
+    ...(manufacturer ? { manufacturer } : {}),
+    ...(barcode ? { barcode } : {}),
+    unit,
+    category,
+    formularyStatus,
+    ...(storageCondition ? { storageCondition } : {}),
+    ...(rackLocation ? { rackLocation } : {}),
+    minParLevel,
+    currentQty,
+    ...(referenceMrp !== undefined ? { referenceMrp } : {}),
+    lastVerifiedAt,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+}
+
+export async function updateClinicMedicine(
+  clinicId: string,
+  medicineId: string,
+  patch: UpdateClinicMedicineInput
+): Promise<ClinicMedicine> {
+  requireVerifiedUser();
+  const validClinicId = validateClinicId(clinicId, 'clinicId');
+  const validMedId = validateClinicId(medicineId, 'medicineId');
+  const path = `clinics/${validClinicId}/medicines/${validMedId}`;
+  const medRef = doc(db, path);
+
+  const fsPatch: Record<string, FieldValue | unknown> = {
+    lastVerifiedAt: formatIsoNowMinute(),
+    updatedAt: serverTimestamp(),
+  };
+  const localPatch: Record<string, unknown> = {
+    lastVerifiedAt: fsPatch.lastVerifiedAt,
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (patch.brandName !== undefined) {
+    const v = assertStringRange(patch.brandName, 'brandName', 1, 140);
+    fsPatch.brandName = v;
+    localPatch.brandName = v;
+  }
+  if (patch.composition !== undefined) {
+    const v = assertStringRange(patch.composition, 'composition', 1, 200);
+    fsPatch.composition = v;
+    localPatch.composition = v;
+  }
+  if (patch.strength !== undefined) {
+    const v = assertStringRange(patch.strength, 'strength', 1, 60);
+    fsPatch.strength = v;
+    localPatch.strength = v;
+  }
+  if (patch.dosageForm !== undefined) {
+    const v = assertStringRange(patch.dosageForm, 'dosageForm', 1, 60);
+    fsPatch.dosageForm = v;
+    localPatch.dosageForm = v;
+  }
+  if (patch.packSize !== undefined) {
+    const v = cleanOptionalString(patch.packSize, 'packSize', 1, 60);
+    fsPatch.packSize = v ?? deleteField();
+    localPatch.packSize = v;
+  }
+  if (patch.manufacturer !== undefined) {
+    const v = cleanOptionalString(patch.manufacturer, 'manufacturer', 1, 120);
+    fsPatch.manufacturer = v ?? deleteField();
+    localPatch.manufacturer = v;
+  }
+  if (patch.barcode !== undefined) {
+    const v = cleanOptionalString(patch.barcode, 'barcode', 4, 40);
+    fsPatch.barcode = v ?? deleteField();
+    localPatch.barcode = v;
+  }
+  if (patch.unit !== undefined) {
+    const v = assertOneOf(patch.unit, CLINIC_UNITS, 'unit');
+    fsPatch.unit = v;
+    localPatch.unit = v;
+  }
+  if (patch.category !== undefined) {
+    const v = assertOneOf(patch.category, MEDICINE_CATEGORIES, 'category');
+    fsPatch.category = v;
+    localPatch.category = v;
+  }
+  if (patch.formularyStatus !== undefined) {
+    const v = assertOneOf(patch.formularyStatus, FORMULARY_STATUSES, 'formularyStatus');
+    fsPatch.formularyStatus = v;
+    localPatch.formularyStatus = v;
+  }
+  if (patch.storageCondition !== undefined) {
+    if (patch.storageCondition === null) {
+      fsPatch.storageCondition = deleteField();
+      localPatch.storageCondition = undefined;
+    } else {
+      const v = assertOneOf(patch.storageCondition, STORAGE_CONDITIONS, 'storageCondition');
+      fsPatch.storageCondition = v;
+      localPatch.storageCondition = v;
+    }
+  }
+  if (patch.rackLocation !== undefined) {
+    const v = cleanOptionalString(patch.rackLocation, 'rackLocation', 1, 60);
+    fsPatch.rackLocation = v ?? deleteField();
+    localPatch.rackLocation = v;
+  }
+  if (patch.minParLevel !== undefined) {
+    const v = assertNumberRange(patch.minParLevel, 'minParLevel', 0, 1000000);
+    fsPatch.minParLevel = v;
+    localPatch.minParLevel = v;
+  }
+  if (patch.referenceMrp !== undefined) {
+    if (patch.referenceMrp === null) {
+      fsPatch.referenceMrp = deleteField();
+      localPatch.referenceMrp = undefined;
+    } else {
+      const v = assertNumberRange(patch.referenceMrp, 'referenceMrp', 0, 1000000);
+      fsPatch.referenceMrp = v;
+      localPatch.referenceMrp = v;
+    }
+  }
+
+  let updated!: ClinicMedicine;
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(medRef);
+      if (!snap.exists()) {
+        throw new ClinicStoreError('CLINIC_NOT_FOUND', 'Medicine record does not exist.');
+      }
+      tx.update(medRef, fsPatch);
+      updated = {
+        id: snap.id,
+        ...(snap.data() as Omit<ClinicMedicine, 'id'>),
+        ...(localPatch as Partial<ClinicMedicine>),
+      };
+    });
+  } catch (err) {
+    if (err instanceof ClinicStoreError) throw err;
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+  return updated;
+}
+
+export async function deleteClinicMedicine(clinicId: string, medicineId: string): Promise<void> {
+  requireVerifiedUser();
+  const validClinicId = validateClinicId(clinicId, 'clinicId');
+  const validMedId = validateClinicId(medicineId, 'medicineId');
+  const path = `clinics/${validClinicId}/medicines/${validMedId}`;
+  try {
+    await runTransaction(db, async (tx) => {
+      const medRef = doc(db, path);
+      const snap = await tx.get(medRef);
+      if (!snap.exists()) {
+        throw new ClinicStoreError('CLINIC_NOT_FOUND', 'Medicine record does not exist.');
+      }
+      tx.delete(medRef);
+    });
+  } catch (err) {
+    if (err instanceof ClinicStoreError) throw err;
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Batch CRUD & Atomic Stock Movements (batches + medicines + stockLogs)
+// ---------------------------------------------------------------------------
+
+export interface CreateClinicBatchInput {
+  medicineId: string;
+  batchNumber: string;
+  expiryDate: string;
+  quantity: number;
+  unitCost?: number;
+  mrp?: number;
+  supplierId?: string;
+  supplierName?: string;
+  orderId?: string;
+  receivedDate?: string;
+  department?: string;
+  status?: ClinicBatchStatus;
+  notes?: string;
+  performedByName?: string;
+  logReason?: string;
+}
+
+export interface UpdateClinicBatchInput {
+  expiryDate?: string;
+  unitCost?: number | null;
+  mrp?: number | null;
+  supplierId?: string | null;
+  supplierName?: string | null;
+  receivedDate?: string | null;
+  department?: string | null;
+  status?: ClinicBatchStatus;
+  notes?: string | null;
+}
+
+export async function createClinicBatchAndReceive(
+  clinicId: string,
+  input: CreateClinicBatchInput
+): Promise<{ batch: ClinicBatch; medicine: ClinicMedicine; log?: ClinicStockLog }> {
+  const user = requireVerifiedUser();
+  const validClinicId = validateClinicId(clinicId, 'clinicId');
+  const medicineId = validateClinicId(input.medicineId, 'medicineId');
+  const batchNumber = assertStringRange(input.batchNumber, 'batchNumber', 1, 60);
+  const expiryDate = assertCalendarDate(input.expiryDate, 'expiryDate');
+  const quantity = assertNumberRange(input.quantity, 'quantity', 0, 10000000);
+  const unitCost =
+    input.unitCost !== undefined
+      ? assertNumberRange(input.unitCost, 'unitCost', 0, 1000000)
+      : undefined;
+  const mrp =
+    input.mrp !== undefined ? assertNumberRange(input.mrp, 'mrp', 0, 1000000) : undefined;
+  const supplierId = input.supplierId ? validateClinicId(input.supplierId, 'supplierId') : undefined;
+  const supplierName = cleanOptionalString(input.supplierName, 'supplierName', 1, 120);
+  const orderId = input.orderId ? validateClinicId(input.orderId, 'orderId') : undefined;
+  const receivedDate = input.receivedDate
+    ? assertCalendarDate(input.receivedDate, 'receivedDate')
+    : undefined;
+  if (receivedDate && expiryDate < receivedDate) {
+    throw new ClinicStoreError(
+      'CLINIC_VALIDATION_ERROR',
+      'Expiry date cannot be earlier than the received date.'
+    );
+  }
+  const department = cleanOptionalString(input.department, 'department', 1, 80);
+  const status = input.status
+    ? assertOneOf(input.status, BATCH_STATUSES, 'status')
+    : quantity === 0
+    ? 'depleted'
+    : 'active';
+  const notes = input.notes !== undefined ? assertStringRange(input.notes, 'notes', 0, 300) : undefined;
+  const performedByName = assertStringRange(
+    input.performedByName || user.displayName || user.email || 'Clinic User',
+    'performedByName',
+    1,
+    100
+  );
+  const reason = assertStringRange(
+    input.logReason || `Initial batch stock received (${batchNumber})`,
+    'reason',
+    1,
+    240
+  );
+
+  const medRef = doc(db, `clinics/${validClinicId}/medicines`, medicineId);
+  const batchRef = doc(collection(db, `clinics/${validClinicId}/batches`));
+  const logRef = doc(collection(db, `clinics/${validClinicId}/stockLogs`));
+  const path = `clinics/${validClinicId}/batches/${batchRef.id}`;
+
+  let createdBatch!: ClinicBatch;
+  let updatedMed!: ClinicMedicine;
+  let createdLog: ClinicStockLog | undefined;
+  const lastVerifiedAt = formatIsoNowMinute();
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const medSnap = await tx.get(medRef);
+      if (!medSnap.exists()) {
+        throw new ClinicStoreError('CLINIC_NOT_FOUND', 'Referenced medicine does not exist.');
+      }
+      const medData = medSnap.data() as Omit<ClinicMedicine, 'id'>;
+      const nextMedQty = medData.currentQty + quantity;
+      if (nextMedQty > 10000000) {
+        throw new ClinicStoreError(
+          'CLINIC_VALIDATION_ERROR',
+          'Resulting medicine quantity exceeds the allowed maximum.'
+        );
+      }
+
+      if (supplierId) {
+        const supSnap = await tx.get(doc(db, 'suppliers', supplierId));
+        if (!supSnap.exists()) {
+          throw new ClinicStoreError('CLINIC_NOT_FOUND', 'Referenced supplier does not exist.');
+        }
+      }
+      if (orderId) {
+        const ordSnap = await tx.get(doc(db, `clinics/${validClinicId}/supplierOrders`, orderId));
+        if (!ordSnap.exists()) {
+          throw new ClinicStoreError('CLINIC_NOT_FOUND', 'Referenced order does not exist.');
+        }
+      }
+
+      tx.update(medRef, {
+        currentQty: nextMedQty,
+        lastVerifiedAt,
+        updatedAt: serverTimestamp(),
+      });
+
+      const batchDoc: DocumentData = {
+        clinicId: validClinicId,
+        ownerId: validClinicId,
+        medicineId,
+        brandName: medData.brandName,
+        batchNumber,
+        expiryDate,
+        quantity,
+        ...(unitCost !== undefined ? { unitCost } : {}),
+        ...(mrp !== undefined ? { mrp } : {}),
+        ...(supplierId ? { supplierId } : {}),
+        ...(supplierName ? { supplierName } : {}),
+        ...(orderId ? { orderId } : {}),
+        ...(receivedDate ? { receivedDate } : {}),
+        ...(department ? { department } : {}),
+        status,
+        ...(notes !== undefined ? { notes } : {}),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      tx.set(batchRef, batchDoc);
+
+      const nowIso = new Date().toISOString();
+      if (quantity > 0) {
+        const logDoc: DocumentData = {
+          clinicId: validClinicId,
+          ownerId: validClinicId,
+          medicineId,
+          batchId: batchRef.id,
+          brandName: medData.brandName,
+          batchNumber,
+          actionType: 'receive',
+          deltaQty: quantity,
+          quantityAfter: nextMedQty,
+          ...(department ? { department } : {}),
+          ...(orderId ? { referenceOrderId: orderId } : {}),
+          reason,
+          performedByUid: user.uid,
+          performedByName,
+          createdAt: serverTimestamp(),
+        };
+        tx.set(logRef, logDoc);
+        createdLog = {
+          id: logRef.id,
+          clinicId: validClinicId,
+          ownerId: validClinicId,
+          medicineId,
+          batchId: batchRef.id,
+          brandName: medData.brandName,
+          batchNumber,
+          actionType: 'receive',
+          deltaQty: quantity,
+          quantityAfter: nextMedQty,
+          ...(department ? { department } : {}),
+          ...(orderId ? { referenceOrderId: orderId } : {}),
+          reason,
+          performedByUid: user.uid,
+          performedByName,
+          createdAt: nowIso,
+        };
+      }
+
+      updatedMed = {
+        id: medSnap.id,
+        ...medData,
+        currentQty: nextMedQty,
+        lastVerifiedAt,
+        updatedAt: nowIso,
+      };
+      createdBatch = {
+        id: batchRef.id,
+        clinicId: validClinicId,
+        ownerId: validClinicId,
+        medicineId,
+        brandName: medData.brandName,
+        batchNumber,
+        expiryDate,
+        quantity,
+        ...(unitCost !== undefined ? { unitCost } : {}),
+        ...(mrp !== undefined ? { mrp } : {}),
+        ...(supplierId ? { supplierId } : {}),
+        ...(supplierName ? { supplierName } : {}),
+        ...(orderId ? { orderId } : {}),
+        ...(receivedDate ? { receivedDate } : {}),
+        ...(department ? { department } : {}),
+        status,
+        ...(notes !== undefined ? { notes } : {}),
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+    });
+  } catch (err) {
+    if (err instanceof ClinicStoreError) throw err;
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+
+  return { batch: createdBatch, medicine: updatedMed, ...(createdLog ? { log: createdLog } : {}) };
+}
+
+export async function updateClinicBatch(
+  clinicId: string,
+  batchId: string,
+  patch: UpdateClinicBatchInput
+): Promise<ClinicBatch> {
+  requireVerifiedUser();
+  const validClinicId = validateClinicId(clinicId, 'clinicId');
+  const validBatchId = validateClinicId(batchId, 'batchId');
+  const path = `clinics/${validClinicId}/batches/${validBatchId}`;
+  const batchRef = doc(db, path);
+
+  const fsPatch: Record<string, FieldValue | unknown> = { updatedAt: serverTimestamp() };
+  const localPatch: Record<string, unknown> = { updatedAt: new Date().toISOString() };
+
+  if (patch.expiryDate !== undefined) {
+    const v = assertCalendarDate(patch.expiryDate, 'expiryDate');
+    fsPatch.expiryDate = v;
+    localPatch.expiryDate = v;
+  }
+  if (patch.unitCost !== undefined) {
+    if (patch.unitCost === null) {
+      fsPatch.unitCost = deleteField();
+      localPatch.unitCost = undefined;
+    } else {
+      const v = assertNumberRange(patch.unitCost, 'unitCost', 0, 1000000);
+      fsPatch.unitCost = v;
+      localPatch.unitCost = v;
+    }
+  }
+  if (patch.mrp !== undefined) {
+    if (patch.mrp === null) {
+      fsPatch.mrp = deleteField();
+      localPatch.mrp = undefined;
+    } else {
+      const v = assertNumberRange(patch.mrp, 'mrp', 0, 1000000);
+      fsPatch.mrp = v;
+      localPatch.mrp = v;
+    }
+  }
+  if (patch.supplierId !== undefined) {
+    if (patch.supplierId === null || patch.supplierId.trim() === '') {
+      fsPatch.supplierId = deleteField();
+      localPatch.supplierId = undefined;
+    } else {
+      const v = validateClinicId(patch.supplierId, 'supplierId');
+      fsPatch.supplierId = v;
+      localPatch.supplierId = v;
+    }
+  }
+  if (patch.supplierName !== undefined) {
+    const v = cleanOptionalString(patch.supplierName, 'supplierName', 1, 120);
+    fsPatch.supplierName = v ?? deleteField();
+    localPatch.supplierName = v;
+  }
+  if (patch.receivedDate !== undefined) {
+    if (patch.receivedDate === null || patch.receivedDate.trim() === '') {
+      fsPatch.receivedDate = deleteField();
+      localPatch.receivedDate = undefined;
+    } else {
+      const v = assertCalendarDate(patch.receivedDate, 'receivedDate');
+      fsPatch.receivedDate = v;
+      localPatch.receivedDate = v;
+    }
+  }
+  if (patch.department !== undefined) {
+    const v = cleanOptionalString(patch.department, 'department', 1, 80);
+    fsPatch.department = v ?? deleteField();
+    localPatch.department = v;
+  }
+  if (patch.status !== undefined) {
+    const v = assertOneOf(patch.status, BATCH_STATUSES, 'status');
+    fsPatch.status = v;
+    localPatch.status = v;
+  }
+  if (patch.notes !== undefined) {
+    if (patch.notes === null) {
+      fsPatch.notes = deleteField();
+      localPatch.notes = undefined;
+    } else {
+      const v = assertStringRange(patch.notes, 'notes', 0, 300);
+      fsPatch.notes = v;
+      localPatch.notes = v;
+    }
+  }
+
+  let updated!: ClinicBatch;
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(batchRef);
+      if (!snap.exists()) {
+        throw new ClinicStoreError('CLINIC_NOT_FOUND', 'Batch record does not exist.');
+      }
+      const existing = snap.data() as Omit<ClinicBatch, 'id'>;
+      const nextExpiry = (fsPatch.expiryDate as string | undefined) ?? existing.expiryDate;
+      const nextRec =
+        fsPatch.receivedDate === undefined
+          ? existing.receivedDate
+          : typeof fsPatch.receivedDate === 'string'
+          ? fsPatch.receivedDate
+          : undefined;
+      if (nextRec && nextExpiry < nextRec) {
+        throw new ClinicStoreError(
+          'CLINIC_VALIDATION_ERROR',
+          'Expiry date cannot be earlier than the received date.'
+        );
+      }
+      tx.update(batchRef, fsPatch);
+      updated = {
+        id: snap.id,
+        ...existing,
+        ...(localPatch as Partial<ClinicBatch>),
+      };
+    });
+  } catch (err) {
+    if (err instanceof ClinicStoreError) throw err;
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+  return updated;
+}
+
+export async function deleteClinicBatchAndAdjustStock(
+  clinicId: string,
+  batchId: string
+): Promise<{ medicine?: ClinicMedicine }> {
+  requireVerifiedUser();
+  const validClinicId = validateClinicId(clinicId, 'clinicId');
+  const validBatchId = validateClinicId(batchId, 'batchId');
+  const batchPath = `clinics/${validClinicId}/batches/${validBatchId}`;
+
+  let updatedMed: ClinicMedicine | undefined;
+  try {
+    await runTransaction(db, async (tx) => {
+      const batchRef = doc(db, batchPath);
+      const batchSnap = await tx.get(batchRef);
+      if (!batchSnap.exists()) {
+        throw new ClinicStoreError('CLINIC_NOT_FOUND', 'Batch record does not exist.');
+      }
+      const batchData = batchSnap.data() as Omit<ClinicBatch, 'id'>;
+      const medRef = doc(db, `clinics/${validClinicId}/medicines`, batchData.medicineId);
+      const medSnap = await tx.get(medRef);
+      if (medSnap.exists()) {
+        const medData = medSnap.data() as Omit<ClinicMedicine, 'id'>;
+        const nextQty = Math.max(0, medData.currentQty - Math.max(0, batchData.quantity));
+        const lastVerifiedAt = formatIsoNowMinute();
+        tx.update(medRef, {
+          currentQty: nextQty,
+          lastVerifiedAt,
+          updatedAt: serverTimestamp(),
+        });
+        updatedMed = {
+          id: medSnap.id,
+          ...medData,
+          currentQty: nextQty,
+          lastVerifiedAt,
+          updatedAt: new Date().toISOString(),
+        };
+      }
+      tx.delete(batchRef);
+    });
+  } catch (err) {
+    if (err instanceof ClinicStoreError) throw err;
+    handleFirestoreError(err, OperationType.DELETE, batchPath);
+  }
+
+  return { medicine: updatedMed };
+}
+
+export interface RecordClinicStockMovementInput {
+  medicineId: string;
+  batchId: string;
+  actionType: ClinicStockActionType;
+  /** Always pass positive qty; store signs it automatically based on actionType (or signed delta for correction). */
+  quantity: number;
+  reason: string;
+  department?: string;
+  referenceOrderId?: string;
+  referenceRequirementId?: string;
+  performedByName?: string;
+  /** Optional new batch status override (e.g., 'returned' or 'quarantined'). */
+  nextBatchStatus?: ClinicBatchStatus;
+}
+
+export async function recordClinicStockMovement(
+  clinicId: string,
+  input: RecordClinicStockMovementInput
+): Promise<{ medicine: ClinicMedicine; batch: ClinicBatch; log: ClinicStockLog }> {
+  const user = requireVerifiedUser();
+  const validClinicId = validateClinicId(clinicId, 'clinicId');
+  const medicineId = validateClinicId(input.medicineId, 'medicineId');
+  const batchId = validateClinicId(input.batchId, 'batchId');
+  const actionType = input.actionType;
+  const reason = assertStringRange(input.reason, 'reason', 1, 240);
+  const department = cleanOptionalString(input.department, 'department', 1, 80);
+  const referenceOrderId = input.referenceOrderId
+    ? validateClinicId(input.referenceOrderId, 'referenceOrderId')
+    : undefined;
+  const referenceRequirementId = input.referenceRequirementId
+    ? validateClinicId(input.referenceRequirementId, 'referenceRequirementId')
+    : undefined;
+  const performedByName = assertStringRange(
+    input.performedByName || user.displayName || user.email || 'Clinic User',
+    'performedByName',
+    1,
+    100
+  );
+
+  let deltaQty: number;
+  if (actionType === 'correction') {
+    if (typeof input.quantity !== 'number' || !Number.isFinite(input.quantity) || input.quantity === 0) {
+      throw new ClinicStoreError(
+        'CLINIC_VALIDATION_ERROR',
+        'Correction delta must be a non-zero number.'
+      );
+    }
+    if (input.quantity < -1000000 || input.quantity > 1000000) {
+      throw new ClinicStoreError('CLINIC_VALIDATION_ERROR', 'Correction delta out of range.');
+    }
+    deltaQty = input.quantity;
+  } else {
+    const qty = assertNumberRange(input.quantity, 'quantity', 1, 1000000);
+    if (actionType === 'receive' || actionType === 'transfer_in') {
+      deltaQty = qty;
+    } else if (
+      actionType === 'dispense' ||
+      actionType === 'transfer_out' ||
+      actionType === 'damage' ||
+      actionType === 'expiry_writeoff' ||
+      actionType === 'return'
+    ) {
+      deltaQty = -qty;
+    } else {
+      throw new ClinicStoreError('CLINIC_VALIDATION_ERROR', `Unsupported actionType: ${String(actionType)}`);
+    }
+  }
+
+  const medRef = doc(db, `clinics/${validClinicId}/medicines`, medicineId);
+  const batchRef = doc(db, `clinics/${validClinicId}/batches`, batchId);
+  const logRef = doc(collection(db, `clinics/${validClinicId}/stockLogs`));
+  const logPath = `clinics/${validClinicId}/stockLogs/${logRef.id}`;
+
+  let updatedMed!: ClinicMedicine;
+  let updatedBatch!: ClinicBatch;
+  let createdLog!: ClinicStockLog;
+  const lastVerifiedAt = formatIsoNowMinute();
+  const nowIso = new Date().toISOString();
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const [medSnap, batchSnap] = await Promise.all([tx.get(medRef), tx.get(batchRef)]);
+      if (!medSnap.exists()) {
+        throw new ClinicStoreError('CLINIC_NOT_FOUND', 'Medicine record does not exist.');
+      }
+      if (!batchSnap.exists()) {
+        throw new ClinicStoreError('CLINIC_NOT_FOUND', 'Batch record does not exist.');
+      }
+      const medData = medSnap.data() as Omit<ClinicMedicine, 'id'>;
+      const batchData = batchSnap.data() as Omit<ClinicBatch, 'id'>;
+
+      if (batchData.medicineId !== medicineId) {
+        throw new ClinicStoreError(
+          'CLINIC_VALIDATION_ERROR',
+          'Selected batch does not belong to the selected medicine.'
+        );
+      }
+
+      const nextBatchQty = batchData.quantity + deltaQty;
+      if (nextBatchQty < 0) {
+        throw new ClinicStoreError(
+          'CLINIC_VALIDATION_ERROR',
+          `Cannot deduct ${Math.abs(deltaQty)} units — batch "${batchData.batchNumber}" only has ${batchData.quantity}.`
+        );
+      }
+      const nextMedQty = medData.currentQty + deltaQty;
+      if (nextMedQty < 0) {
+        throw new ClinicStoreError(
+          'CLINIC_VALIDATION_ERROR',
+          `Cannot deduct ${Math.abs(deltaQty)} units — total medicine stock is ${medData.currentQty}.`
+        );
+      }
+
+      let nextStatus: ClinicBatchStatus = batchData.status;
+      if (input.nextBatchStatus) {
+        nextStatus = assertOneOf(input.nextBatchStatus, BATCH_STATUSES, 'nextBatchStatus');
+      } else if (nextBatchQty === 0) {
+        nextStatus = actionType === 'return' ? 'returned' : 'depleted';
+      } else if (batchData.status === 'depleted' && nextBatchQty > 0) {
+        nextStatus = 'active';
+      }
+
+      // Strictly respect dispense_stock narrow field allow-list in firestore.rules
+      tx.update(medRef, {
+        currentQty: nextMedQty,
+        lastVerifiedAt,
+        updatedAt: serverTimestamp(),
+      });
+
+      tx.update(batchRef, {
+        quantity: nextBatchQty,
+        status: nextStatus,
+        updatedAt: serverTimestamp(),
+      });
+
+      const logDoc: DocumentData = {
+        clinicId: validClinicId,
+        ownerId: validClinicId,
+        medicineId,
+        batchId,
+        brandName: medData.brandName,
+        batchNumber: batchData.batchNumber,
+        actionType,
+        deltaQty,
+        quantityAfter: nextMedQty,
+        ...(department ? { department } : {}),
+        ...(referenceOrderId ? { referenceOrderId } : {}),
+        ...(referenceRequirementId ? { referenceRequirementId } : {}),
+        reason,
+        performedByUid: user.uid,
+        performedByName,
+        createdAt: serverTimestamp(),
+      };
+      tx.set(logRef, logDoc);
+
+      updatedMed = {
+        id: medSnap.id,
+        ...medData,
+        currentQty: nextMedQty,
+        lastVerifiedAt,
+        updatedAt: nowIso,
+      };
+      updatedBatch = {
+        id: batchSnap.id,
+        ...batchData,
+        quantity: nextBatchQty,
+        status: nextStatus,
+        updatedAt: nowIso,
+      };
+      createdLog = {
+        id: logRef.id,
+        clinicId: validClinicId,
+        ownerId: validClinicId,
+        medicineId,
+        batchId,
+        brandName: medData.brandName,
+        batchNumber: batchData.batchNumber,
+        actionType,
+        deltaQty,
+        quantityAfter: nextMedQty,
+        ...(department ? { department } : {}),
+        ...(referenceOrderId ? { referenceOrderId } : {}),
+        ...(referenceRequirementId ? { referenceRequirementId } : {}),
+        reason,
+        performedByUid: user.uid,
+        performedByName,
+        createdAt: nowIso,
+      };
+    });
+  } catch (err) {
+    if (err instanceof ClinicStoreError) throw err;
+    handleFirestoreError(err, OperationType.CREATE, logPath);
+  }
+
+  return { medicine: updatedMed, batch: updatedBatch, log: createdLog };
+}
+
+// ---------------------------------------------------------------------------
+// Medicine Requirements CRUD (Section 9: /clinics/{clinicId}/requirements)
+// ---------------------------------------------------------------------------
+
+export interface CreateClinicRequirementInput {
+  medicineId?: string;
+  medicineName: string;
+  composition?: string;
+  strength?: string;
+  unit: ClinicUnit;
+  department: string;
+  requestedQty: number;
+  urgency: ClinicRequirementUrgency;
+  requiredByDate?: string;
+  status?: Extract<ClinicRequirementStatus, 'draft' | 'submitted'>;
+  requestedByName?: string;
+  notes?: string;
+}
+
+export interface UpdateClinicRequirementInput {
+  medicineName?: string;
+  composition?: string | null;
+  strength?: string | null;
+  unit?: ClinicUnit;
+  department?: string;
+  requestedQty?: number;
+  urgency?: ClinicRequirementUrgency;
+  requiredByDate?: string | null;
+  status?: Extract<ClinicRequirementStatus, 'draft' | 'submitted' | 'cancelled'>;
+  notes?: string | null;
+}
+
+export async function createClinicRequirement(
+  clinicId: string,
+  input: CreateClinicRequirementInput
+): Promise<ClinicRequirement> {
+  const user = requireVerifiedUser();
+  const validClinicId = validateClinicId(clinicId, 'clinicId');
+  const medicineId = input.medicineId ? validateClinicId(input.medicineId, 'medicineId') : undefined;
+  const medicineName = assertStringRange(input.medicineName, 'medicineName', 1, 140);
+  const composition = cleanOptionalString(input.composition, 'composition', 1, 200);
+  const strength = cleanOptionalString(input.strength, 'strength', 1, 60);
+  const unit = assertOneOf(input.unit, CLINIC_UNITS, 'unit');
+  const department = assertStringRange(input.department, 'department', 2, 80);
+  const requestedQty = assertNumberRange(input.requestedQty, 'requestedQty', 1, 1000000);
+  const urgency = assertOneOf(input.urgency, REQ_URGENCIES, 'urgency');
+  const requiredByDate =
+    input.requiredByDate && input.requiredByDate.trim().length > 0
+      ? assertCalendarDate(input.requiredByDate, 'requiredByDate')
+      : undefined;
+  const status = input.status ?? 'draft';
+  if (status !== 'draft' && status !== 'submitted') {
+    throw new ClinicStoreError(
+      'CLINIC_VALIDATION_ERROR',
+      'New requirements must start as "draft" or "submitted".'
+    );
+  }
+  const requestedByName = assertStringRange(
+    input.requestedByName || user.displayName || user.email || 'Clinic User',
+    'requestedByName',
+    1,
+    100
+  );
+  const notes = input.notes !== undefined ? assertStringRange(input.notes, 'notes', 0, 300) : undefined;
+
+  const reqRef = doc(collection(db, `clinics/${validClinicId}/requirements`));
+  const path = `clinics/${validClinicId}/requirements/${reqRef.id}`;
+
+  const docData: DocumentData = {
+    clinicId: validClinicId,
+    ownerId: validClinicId,
+    ...(medicineId ? { medicineId } : {}),
+    medicineName,
+    ...(composition ? { composition } : {}),
+    ...(strength ? { strength } : {}),
+    unit,
+    department,
+    requestedQty,
+    urgency,
+    ...(requiredByDate ? { requiredByDate } : {}),
+    status,
+    requestedByUid: user.uid,
+    requestedByName,
+    ...(notes !== undefined ? { notes } : {}),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await runTransaction(db, async (tx) => {
+      tx.set(reqRef, docData);
+    });
+  } catch (err) {
+    if (err instanceof ClinicStoreError) throw err;
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+
+  const nowIso = new Date().toISOString();
+  return {
+    id: reqRef.id,
+    clinicId: validClinicId,
+    ownerId: validClinicId,
+    ...(medicineId ? { medicineId } : {}),
+    medicineName,
+    ...(composition ? { composition } : {}),
+    ...(strength ? { strength } : {}),
+    unit,
+    department,
+    requestedQty,
+    urgency,
+    ...(requiredByDate ? { requiredByDate } : {}),
+    status,
+    requestedByUid: user.uid,
+    requestedByName,
+    ...(notes !== undefined ? { notes } : {}),
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+}
+
+export async function updateClinicRequirement(
+  clinicId: string,
+  requirementId: string,
+  patch: UpdateClinicRequirementInput
+): Promise<ClinicRequirement> {
+  requireVerifiedUser();
+  const validClinicId = validateClinicId(clinicId, 'clinicId');
+  const validReqId = validateClinicId(requirementId, 'requirementId');
+  const path = `clinics/${validClinicId}/requirements/${validReqId}`;
+  const reqRef = doc(db, path);
+
+  const fsPatch: Record<string, FieldValue | unknown> = { updatedAt: serverTimestamp() };
+  const localPatch: Record<string, unknown> = { updatedAt: new Date().toISOString() };
+
+  if (patch.medicineName !== undefined) {
+    const v = assertStringRange(patch.medicineName, 'medicineName', 1, 140);
+    fsPatch.medicineName = v;
+    localPatch.medicineName = v;
+  }
+  if (patch.composition !== undefined) {
+    const v = cleanOptionalString(patch.composition, 'composition', 1, 200);
+    fsPatch.composition = v ?? deleteField();
+    localPatch.composition = v;
+  }
+  if (patch.strength !== undefined) {
+    const v = cleanOptionalString(patch.strength, 'strength', 1, 60);
+    fsPatch.strength = v ?? deleteField();
+    localPatch.strength = v;
+  }
+  if (patch.unit !== undefined) {
+    const v = assertOneOf(patch.unit, CLINIC_UNITS, 'unit');
+    fsPatch.unit = v;
+    localPatch.unit = v;
+  }
+  if (patch.department !== undefined) {
+    const v = assertStringRange(patch.department, 'department', 2, 80);
+    fsPatch.department = v;
+    localPatch.department = v;
+  }
+  if (patch.requestedQty !== undefined) {
+    const v = assertNumberRange(patch.requestedQty, 'requestedQty', 1, 1000000);
+    fsPatch.requestedQty = v;
+    localPatch.requestedQty = v;
+  }
+  if (patch.urgency !== undefined) {
+    const v = assertOneOf(patch.urgency, REQ_URGENCIES, 'urgency');
+    fsPatch.urgency = v;
+    localPatch.urgency = v;
+  }
+  if (patch.requiredByDate !== undefined) {
+    if (patch.requiredByDate === null || patch.requiredByDate.trim() === '') {
+      fsPatch.requiredByDate = deleteField();
+      localPatch.requiredByDate = undefined;
+    } else {
+      const v = assertCalendarDate(patch.requiredByDate, 'requiredByDate');
+      fsPatch.requiredByDate = v;
+      localPatch.requiredByDate = v;
+    }
+  }
+  if (patch.status !== undefined) {
+    if (!['draft', 'submitted', 'cancelled'].includes(patch.status)) {
+      throw new ClinicStoreError('CLINIC_VALIDATION_ERROR', 'Invalid requirement status update.');
+    }
+    fsPatch.status = patch.status;
+    localPatch.status = patch.status;
+  }
+  if (patch.notes !== undefined) {
+    if (patch.notes === null) {
+      fsPatch.notes = deleteField();
+      localPatch.notes = undefined;
+    } else {
+      const v = assertStringRange(patch.notes, 'notes', 0, 300);
+      fsPatch.notes = v;
+      localPatch.notes = v;
+    }
+  }
+
+  let updated!: ClinicRequirement;
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(reqRef);
+      if (!snap.exists()) {
+        throw new ClinicStoreError('CLINIC_NOT_FOUND', 'Requirement record does not exist.');
+      }
+      tx.update(reqRef, fsPatch);
+      updated = {
+        id: snap.id,
+        ...(snap.data() as Omit<ClinicRequirement, 'id'>),
+        ...(localPatch as Partial<ClinicRequirement>),
+      };
+    });
+  } catch (err) {
+    if (err instanceof ClinicStoreError) throw err;
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+  return updated;
+}
+
+export async function approveClinicRequirement(
+  clinicId: string,
+  requirementId: string,
+  approvedQty: number,
+  notes?: string
+): Promise<ClinicRequirement> {
+  const user = requireVerifiedUser();
+  const validClinicId = validateClinicId(clinicId, 'clinicId');
+  const validReqId = validateClinicId(requirementId, 'requirementId');
+  const qty = assertNumberRange(approvedQty, 'approvedQty', 0, 1000000);
+  const path = `clinics/${validClinicId}/requirements/${validReqId}`;
+  const reqRef = doc(db, path);
+
+  const fsPatch: Record<string, FieldValue | unknown> = {
+    status: 'approved',
+    approvedQty: qty,
+    approvedByUid: user.uid,
+    updatedAt: serverTimestamp(),
+  };
+  const localPatch: Partial<ClinicRequirement> = {
+    status: 'approved',
+    approvedQty: qty,
+    approvedByUid: user.uid,
+    updatedAt: new Date().toISOString(),
+  };
+  if (notes !== undefined) {
+    const cleanNotes = assertStringRange(notes, 'notes', 0, 300);
+    fsPatch.notes = cleanNotes;
+    localPatch.notes = cleanNotes;
+  }
+
+  let updated!: ClinicRequirement;
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(reqRef);
+      if (!snap.exists()) {
+        throw new ClinicStoreError('CLINIC_NOT_FOUND', 'Requirement record does not exist.');
+      }
+      tx.update(reqRef, fsPatch);
+      updated = {
+        id: snap.id,
+        ...(snap.data() as Omit<ClinicRequirement, 'id'>),
+        ...localPatch,
+      };
+    });
+  } catch (err) {
+    if (err instanceof ClinicStoreError) throw err;
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+  return updated;
+}
+
+export async function progressClinicRequirement(
+  clinicId: string,
+  requirementId: string,
+  input: {
+    status: 'ordered' | 'fulfilled' | 'cancelled';
+    fulfilledQty?: number;
+    linkedOrderId?: string;
+    notes?: string;
+  }
+): Promise<ClinicRequirement> {
+  requireVerifiedUser();
+  const validClinicId = validateClinicId(clinicId, 'clinicId');
+  const validReqId = validateClinicId(requirementId, 'requirementId');
+  const path = `clinics/${validClinicId}/requirements/${validReqId}`;
+  const reqRef = doc(db, path);
+
+  const fsPatch: Record<string, FieldValue | unknown> = {
+    status: input.status,
+    updatedAt: serverTimestamp(),
+  };
+  const localPatch: Partial<ClinicRequirement> = {
+    status: input.status,
+    updatedAt: new Date().toISOString(),
+  };
+  if (input.fulfilledQty !== undefined) {
+    const v = assertNumberRange(input.fulfilledQty, 'fulfilledQty', 0, 1000000);
+    fsPatch.fulfilledQty = v;
+    localPatch.fulfilledQty = v;
+  }
+  if (input.linkedOrderId !== undefined && input.linkedOrderId.trim().length > 0) {
+    const v = validateClinicId(input.linkedOrderId, 'linkedOrderId');
+    fsPatch.linkedOrderId = v;
+    localPatch.linkedOrderId = v;
+  }
+  if (input.notes !== undefined) {
+    const v = assertStringRange(input.notes, 'notes', 0, 300);
+    fsPatch.notes = v;
+    localPatch.notes = v;
+  }
+
+  let updated!: ClinicRequirement;
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(reqRef);
+      if (!snap.exists()) {
+        throw new ClinicStoreError('CLINIC_NOT_FOUND', 'Requirement record does not exist.');
+      }
+      tx.update(reqRef, fsPatch);
+      updated = {
+        id: snap.id,
+        ...(snap.data() as Omit<ClinicRequirement, 'id'>),
+        ...localPatch,
+      };
+    });
+  } catch (err) {
+    if (err instanceof ClinicStoreError) throw err;
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+  return updated;
+}
+
+export async function deleteClinicRequirement(
+  clinicId: string,
+  requirementId: string
+): Promise<void> {
+  requireVerifiedUser();
+  const validClinicId = validateClinicId(clinicId, 'clinicId');
+  const validReqId = validateClinicId(requirementId, 'requirementId');
+  const path = `clinics/${validClinicId}/requirements/${validReqId}`;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, path);
+      const snap = await tx.get(ref);
+      if (!snap.exists()) {
+        throw new ClinicStoreError('CLINIC_NOT_FOUND', 'Requirement record does not exist.');
+      }
+      tx.delete(ref);
+    });
+  } catch (err) {
+    if (err instanceof ClinicStoreError) throw err;
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Supplier Order Lifecycle & Pre-Receipt Line Item Edits
+// ---------------------------------------------------------------------------
+
+export async function updateClinicSupplierOrderPreReceipt(
+  clinicId: string,
+  orderId: string,
+  patch: {
+    status?: Extract<ClinicSupplierOrderStatus, 'draft' | 'ordered' | 'cancelled'>;
+    expectedDeliveryDate?: string | null;
+    invoiceNumber?: string | null;
+    notes?: string | null;
+  }
+): Promise<ClinicSupplierOrder> {
+  requireVerifiedUser();
+  const validClinicId = validateClinicId(clinicId, 'clinicId');
+  const validOrderId = validateClinicId(orderId, 'orderId');
+  const path = `clinics/${validClinicId}/supplierOrders/${validOrderId}`;
+  const orderRef = doc(db, path);
+
+  const fsPatch: Record<string, FieldValue | unknown> = { updatedAt: serverTimestamp() };
+  const localPatch: Partial<ClinicSupplierOrder> = { updatedAt: new Date().toISOString() };
+
+  if (patch.status !== undefined) {
+    if (!['draft', 'ordered', 'cancelled'].includes(patch.status)) {
+      throw new ClinicStoreError('CLINIC_VALIDATION_ERROR', 'Invalid order status transition.');
+    }
+    fsPatch.status = patch.status;
+    localPatch.status = patch.status;
+  }
+  if (patch.expectedDeliveryDate !== undefined) {
+    if (patch.expectedDeliveryDate === null || patch.expectedDeliveryDate.trim() === '') {
+      fsPatch.expectedDeliveryDate = deleteField();
+      localPatch.expectedDeliveryDate = undefined;
+    } else {
+      const v = assertCalendarDate(patch.expectedDeliveryDate, 'expectedDeliveryDate');
+      fsPatch.expectedDeliveryDate = v;
+      localPatch.expectedDeliveryDate = v;
+    }
+  }
+  if (patch.invoiceNumber !== undefined) {
+    const v = cleanOptionalString(patch.invoiceNumber, 'invoiceNumber', 1, 80);
+    fsPatch.invoiceNumber = v ?? deleteField();
+    localPatch.invoiceNumber = v;
+  }
+  if (patch.notes !== undefined) {
+    if (patch.notes === null) {
+      fsPatch.notes = deleteField();
+      localPatch.notes = undefined;
+    } else {
+      const v = assertStringRange(patch.notes, 'notes', 0, 300);
+      fsPatch.notes = v;
+      localPatch.notes = v;
+    }
+  }
+
+  let updated!: ClinicSupplierOrder;
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(orderRef);
+      if (!snap.exists()) {
+        throw new ClinicStoreError('CLINIC_NOT_FOUND', 'Supplier order does not exist.');
+      }
+      tx.update(orderRef, fsPatch);
+      updated = {
+        id: snap.id,
+        ...(snap.data() as Omit<ClinicSupplierOrder, 'id'>),
+        ...localPatch,
+      };
+    });
+  } catch (err) {
+    if (err instanceof ClinicStoreError) throw err;
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+  return updated;
+}
+
+export async function updateClinicSupplierOrderDispute(
+  clinicId: string,
+  orderId: string,
+  input: {
+    status: Extract<ClinicSupplierOrderStatus, 'disputed' | 'ordered' | 'partially_received' | 'cancelled'>;
+    disputeStatus: ClinicDisputeStatus;
+    disputeReason?: string;
+    disputeNotes?: string;
+    notes?: string;
+  }
+): Promise<ClinicSupplierOrder> {
+  requireVerifiedUser();
+  const validClinicId = validateClinicId(clinicId, 'clinicId');
+  const validOrderId = validateClinicId(orderId, 'orderId');
+  const disputeStatus = assertOneOf(input.disputeStatus, DISPUTE_STATUSES, 'disputeStatus');
+  const path = `clinics/${validClinicId}/supplierOrders/${validOrderId}`;
+  const orderRef = doc(db, path);
+
+  const fsPatch: Record<string, FieldValue | unknown> = {
+    status: input.status,
+    disputeStatus,
+    updatedAt: serverTimestamp(),
+  };
+  const localPatch: Partial<ClinicSupplierOrder> = {
+    status: input.status,
+    disputeStatus,
+    updatedAt: new Date().toISOString(),
+  };
+  if (input.disputeReason !== undefined) {
+    const v = assertStringRange(input.disputeReason, 'disputeReason', 0, 300);
+    fsPatch.disputeReason = v;
+    localPatch.disputeReason = v;
+  }
+  if (input.disputeNotes !== undefined) {
+    const v = assertStringRange(input.disputeNotes, 'disputeNotes', 0, 300);
+    fsPatch.disputeNotes = v;
+    localPatch.disputeNotes = v;
+  }
+  if (input.notes !== undefined) {
+    const v = assertStringRange(input.notes, 'notes', 0, 300);
+    fsPatch.notes = v;
+    localPatch.notes = v;
+  }
+
+  let updated!: ClinicSupplierOrder;
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(orderRef);
+      if (!snap.exists()) {
+        throw new ClinicStoreError('CLINIC_NOT_FOUND', 'Supplier order does not exist.');
+      }
+      tx.update(orderRef, fsPatch);
+      updated = {
+        id: snap.id,
+        ...(snap.data() as Omit<ClinicSupplierOrder, 'id'>),
+        ...localPatch,
+      };
+    });
+  } catch (err) {
+    if (err instanceof ClinicStoreError) throw err;
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+  return updated;
+}
+
+export async function updateClinicSupplierOrderLinePreReceipt(
+  clinicId: string,
+  orderId: string,
+  lineItemId: string,
+  patch: {
+    medicineName?: string;
+    strength?: string | null;
+    unit?: ClinicUnit;
+    orderedQty?: number;
+    unitCost?: number | null;
+  }
+): Promise<{ order: ClinicSupplierOrder; lineItems: ClinicSupplierOrderLineItem[] }> {
+  requireVerifiedUser();
+  const validClinicId = validateClinicId(clinicId, 'clinicId');
+  const validOrderId = validateClinicId(orderId, 'orderId');
+  const validLineId = validateClinicId(lineItemId, 'lineItemId');
+  const orderPath = `clinics/${validClinicId}/supplierOrders/${validOrderId}`;
+  const orderRef = doc(db, orderPath);
+  const existingLines = await getClinicSupplierOrderLineItems(validClinicId, validOrderId);
+  const lineRefs = existingLines.map((l) => doc(db, `${orderPath}/lineItems`, l.id));
+
+  let updatedOrder!: ClinicSupplierOrder;
+  let updatedLines: ClinicSupplierOrderLineItem[] = [];
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const orderSnap = await tx.get(orderRef);
+      if (!orderSnap.exists()) {
+        throw new ClinicStoreError('CLINIC_NOT_FOUND', 'Supplier order does not exist.');
+      }
+      const orderData = orderSnap.data() as Omit<ClinicSupplierOrder, 'id'>;
+      const lineSnaps = await Promise.all(lineRefs.map((ref) => tx.get(ref)));
+      const nowIso = new Date().toISOString();
+
+      let targetFound = false;
+      const nextLines: ClinicSupplierOrderLineItem[] = [];
+      for (const snap of lineSnaps) {
+        if (!snap.exists()) continue;
+        const data = { id: snap.id, ...(snap.data() as Omit<ClinicSupplierOrderLineItem, 'id'>) };
+        if (snap.id === validLineId) {
+          targetFound = true;
+          if (data.receivedQty > 0) {
+            throw new ClinicStoreError(
+              'CLINIC_FORBIDDEN',
+              'Cannot edit a line item after stock has already been received.'
+            );
+          }
+          const lineFsPatch: Record<string, FieldValue | unknown> = {
+            updatedAt: serverTimestamp(),
+          };
+          const lineLocal: ClinicSupplierOrderLineItem = { ...data, updatedAt: nowIso };
+          if (patch.medicineName !== undefined) {
+            const v = assertStringRange(patch.medicineName, 'medicineName', 1, 140);
+            lineFsPatch.medicineName = v;
+            lineLocal.medicineName = v;
+          }
+          if (patch.strength !== undefined) {
+            const v = cleanOptionalString(patch.strength, 'strength', 1, 60);
+            lineFsPatch.strength = v ?? deleteField();
+            lineLocal.strength = v;
+          }
+          if (patch.unit !== undefined) {
+            const v = assertOneOf(patch.unit, CLINIC_UNITS, 'unit');
+            lineFsPatch.unit = v;
+            lineLocal.unit = v;
+          }
+          if (patch.orderedQty !== undefined) {
+            const v = assertNumberRange(patch.orderedQty, 'orderedQty', 1, 1000000);
+            lineFsPatch.orderedQty = v;
+            lineLocal.orderedQty = v;
+          }
+          if (patch.unitCost !== undefined) {
+            if (patch.unitCost === null) {
+              lineFsPatch.unitCost = deleteField();
+              delete lineLocal.unitCost;
+            } else {
+              const v = assertNumberRange(patch.unitCost, 'unitCost', 0, 1000000);
+              lineFsPatch.unitCost = v;
+              lineLocal.unitCost = v;
+            }
+          }
+          tx.update(snap.ref, lineFsPatch);
+          nextLines.push(lineLocal);
+        } else {
+          nextLines.push(data);
+        }
+      }
+
+      if (!targetFound) {
+        throw new ClinicStoreError('CLINIC_NOT_FOUND', 'Order line item does not exist.');
+      }
+
+      const aggregates = computeClinicOrderAggregates(nextLines);
+      const orderFsPatch: Record<string, FieldValue | unknown> = {
+        totalOrderedQty: aggregates.totalOrderedQty,
+        totalAmount:
+          aggregates.totalAmount !== undefined ? aggregates.totalAmount : deleteField(),
+        updatedAt: serverTimestamp(),
+      };
+      tx.update(orderRef, orderFsPatch);
+
+      updatedOrder = {
+        id: orderSnap.id,
+        ...orderData,
+        totalOrderedQty: aggregates.totalOrderedQty,
+        ...(aggregates.totalAmount !== undefined
+          ? { totalAmount: aggregates.totalAmount }
+          : { totalAmount: undefined }),
+        updatedAt: nowIso,
+      };
+      updatedLines = nextLines;
+    });
+  } catch (err) {
+    if (err instanceof ClinicStoreError) throw err;
+    handleFirestoreError(err, OperationType.UPDATE, orderPath);
+  }
+
+  return { order: updatedOrder, lineItems: updatedLines };
+}
+
+export async function deleteDraftClinicSupplierOrder(
+  clinicId: string,
+  orderId: string
+): Promise<void> {
+  requireVerifiedUser();
+  const validClinicId = validateClinicId(clinicId, 'clinicId');
+  const validOrderId = validateClinicId(orderId, 'orderId');
+  const orderPath = `clinics/${validClinicId}/supplierOrders/${validOrderId}`;
+  const orderRef = doc(db, orderPath);
+  const lines = await getClinicSupplierOrderLineItems(validClinicId, validOrderId);
+  const lineRefs = lines.map((l) => doc(db, `${orderPath}/lineItems`, l.id));
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const orderSnap = await tx.get(orderRef);
+      if (!orderSnap.exists()) {
+        throw new ClinicStoreError('CLINIC_NOT_FOUND', 'Supplier order does not exist.');
+      }
+      const orderData = orderSnap.data() as Omit<ClinicSupplierOrder, 'id'>;
+      if (orderData.status !== 'draft') {
+        throw new ClinicStoreError('CLINIC_FORBIDDEN', 'Only draft orders can be deleted.');
+      }
+      for (const ref of lineRefs) {
+        tx.delete(ref);
+      }
+      tx.delete(orderRef);
+    });
+  } catch (err) {
+    if (err instanceof ClinicStoreError) throw err;
+    handleFirestoreError(err, OperationType.DELETE, orderPath);
+  }
+}
+
 

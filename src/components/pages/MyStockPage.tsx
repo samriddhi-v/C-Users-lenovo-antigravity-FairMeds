@@ -12,8 +12,14 @@ import {
 } from 'lucide-react';
 import { postJson } from '../../lib/apiClient';
 import { findCatalogueMatches } from '../../lib/catalogue';
-import { daysUntil } from '../../lib/demoStore';
 import { getText } from '../../lib/i18n';
+import {
+  classifyBatchExpiry,
+  classifyMedicineStock,
+  getBatchDaysUntil,
+  getMedicineEarliestActiveBatch,
+  type BatchExpiryClassification,
+} from '../../lib/pharmacyMetrics';
 import type {
   CatalogueMedicine,
   Language,
@@ -29,6 +35,7 @@ interface MyStockPageProps {
   medicines: MedicineItem[];
   batches: MedicineBatch[];
   filterOverride?: 'all' | 'low' | 'expiring' | 'out';
+  filterNonce?: number;
   searchOverride?: string;
   onEditInStockManagement: (medicineId: string) => void;
   onAutofillAddStock?: (draft: {
@@ -49,6 +56,7 @@ export const MyStockPage: React.FC<MyStockPageProps> = ({
   medicines,
   batches,
   filterOverride,
+  filterNonce,
   searchOverride,
   onEditInStockManagement,
   onAutofillAddStock,
@@ -75,8 +83,8 @@ export const MyStockPage: React.FC<MyStockPageProps> = ({
   const [selectedCatalogue, setSelectedCatalogue] = useState<CatalogueMedicine | null>(null);
 
   useEffect(() => {
-    if (filterOverride) setStatusFilter(filterOverride);
-  }, [filterOverride]);
+    setStatusFilter(filterOverride || 'all');
+  }, [filterOverride, filterNonce]);
 
   useEffect(() => {
     if (typeof searchOverride === 'string' && searchOverride.length > 0) {
@@ -92,23 +100,37 @@ export const MyStockPage: React.FC<MyStockPageProps> = ({
       map.set(b.medicineId, list);
     }
     for (const [, list] of map) {
-      list.sort((a, b) => daysUntil(a.expiryDate) - daysUntil(b.expiryDate));
+      list.sort((a, b) => getBatchDaysUntil(a.expiryDate) - getBatchDaysUntil(b.expiryDate));
     }
     return map;
   }, [batches]);
+
+  const filterCounts = useMemo(() => {
+    let low = 0;
+    let expiring = 0;
+    let out = 0;
+    for (const m of medicines) {
+      const stockBucket = classifyMedicineStock(m);
+      if (stockBucket === 'out') out += 1;
+      else if (stockBucket === 'low') low += 1;
+      const medBatches = medBatchesMap.get(m.id) || [];
+      if (medBatches.some((b) => classifyBatchExpiry(b).isAtRisk)) {
+        expiring += 1;
+      }
+    }
+    return { all: medicines.length, low, expiring, out };
+  }, [medicines, medBatchesMap]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return medicines.filter((m) => {
       const medBatches = medBatchesMap.get(m.id) || [];
-      const hasExpiring = medBatches.some(
-        (b) => b.quantity > 0 && b.status !== 'rescued' && daysUntil(b.expiryDate) <= 90
-      );
+      const hasExpiring = medBatches.some((b) => classifyBatchExpiry(b).isAtRisk);
+      const stockBucket = classifyMedicineStock(m);
 
-      if (statusFilter === 'low' && !(m.totalQty > 0 && m.totalQty <= m.reorderThreshold))
-        return false;
+      if (statusFilter === 'low' && stockBucket !== 'low') return false;
       if (statusFilter === 'expiring' && !hasExpiring) return false;
-      if (statusFilter === 'out' && m.totalQty > 0) return false;
+      if (statusFilter === 'out' && stockBucket !== 'out') return false;
       if (formFilter !== 'all' && !m.dosageForm.toLowerCase().includes(formFilter)) return false;
 
       if (!q) return true;
@@ -120,22 +142,46 @@ export const MyStockPage: React.FC<MyStockPageProps> = ({
     });
   }, [medicines, medBatchesMap, search, statusFilter, formFilter]);
 
-  const getStatusLabel = (m: MedicineItem, earliestDays: number | null) => {
-    if (m.totalQty <= 0) {
+  const getStatusLabel = (
+    m: MedicineItem,
+    earliestCls: BatchExpiryClassification | null
+  ) => {
+    const stockBucket = classifyMedicineStock(m);
+    if (stockBucket === 'out') {
       return {
         text: lang === 'hi' ? 'स्टॉक समाप्त' : 'Out of Stock',
         cls: 'bg-[#9E2A2B]/10 border-[#9E2A2B]/30 text-[#9E2A2B]',
         dot: 'bg-[#9E2A2B]',
       };
     }
-    if (earliestDays !== null && earliestDays <= 30) {
+    if (earliestCls?.bucket === 'expired') {
       return {
-        text: lang === 'hi' ? `${earliestDays} दिन में एक्सपायरी` : `Expiring (${earliestDays}d)`,
-        cls: 'bg-[#B96F58]/15 border-[#B96F58]/40 text-[#854532]',
+        text: lang === 'hi' ? 'एक्सपायर हो चुका' : 'Expired',
+        cls: 'bg-[#9E2A2B]/12 border-[#9E2A2B]/40 text-[#9E2A2B]',
+        dot: 'bg-[#9E2A2B]',
+      };
+    }
+    if (earliestCls?.bucket === 'expiring_30') {
+      return {
+        text:
+          lang === 'hi'
+            ? `${earliestCls.daysLeft} दिन में एक्सपायरी`
+            : `Expiring Soon (${earliestCls.daysLeft}d)`,
+        cls: 'bg-[#B96F58]/16 border-[#B96F58]/45 text-[#854532]',
         dot: 'bg-[#B96F58]',
       };
     }
-    if (m.totalQty <= m.reorderThreshold) {
+    if (earliestCls?.bucket === 'expiring_90') {
+      return {
+        text:
+          lang === 'hi'
+            ? `${earliestCls.daysLeft} दिन में एक्सपायरी`
+            : `Expiring (${earliestCls.daysLeft}d)`,
+        cls: 'bg-[#D0B17B]/24 border-[#D0B17B]/60 text-[#7A5B22]',
+        dot: 'bg-[#B98B3B]',
+      };
+    }
+    if (stockBucket === 'low') {
       return {
         text: lang === 'hi' ? 'कम स्टॉक' : 'Low Stock',
         cls: 'bg-[#D0B17B]/20 border-[#D0B17B]/50 text-[#7A5B22]',
@@ -481,17 +527,17 @@ export const MyStockPage: React.FC<MyStockPageProps> = ({
           <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[#EAE3D7] rounded-lg">
             {(
               [
-                ['all', txt.filterAll],
-                ['low', txt.filterLow],
-                ['expiring', txt.filterExpiring],
-                ['out', txt.filterOut],
+                ['all', `${txt.filterAll} (${filterCounts.all})`],
+                ['low', `${txt.filterLow} (${filterCounts.low})`],
+                ['expiring', `${txt.filterExpiring} (${filterCounts.expiring})`],
+                ['out', `${txt.filterOut} (${filterCounts.out})`],
               ] as const
             ).map(([key, label]) => (
               <button
                 key={key}
                 type="button"
                 onClick={() => setStatusFilter(key)}
-                className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap tabular-nums ${
                   statusFilter === key
                     ? 'bg-[#FFFCF6] text-[#30342F] shadow-sm'
                     : 'text-[#5A6056] hover:text-[#30342F]'
@@ -540,10 +586,10 @@ export const MyStockPage: React.FC<MyStockPageProps> = ({
         <div className="divide-y divide-[#EAE3D7]">
           {filtered.map((med) => {
             const medBatches = medBatchesMap.get(med.id) || [];
-            const activeBatches = medBatches.filter((b) => b.quantity > 0);
-            const earliest = activeBatches[0] || medBatches[0];
-            const earliestDays = earliest ? daysUntil(earliest.expiryDate) : null;
-            const status = getStatusLabel(med, earliestDays);
+            const { batch: activeEarliest, classification: earliestCls } =
+              getMedicineEarliestActiveBatch(medBatches);
+            const earliest = activeEarliest || medBatches[0];
+            const status = getStatusLabel(med, earliestCls);
             const isOpen = expandedMedId === med.id;
 
             return (
@@ -647,22 +693,34 @@ export const MyStockPage: React.FC<MyStockPageProps> = ({
                         </thead>
                         <tbody className="divide-y divide-[#EAE3D7]">
                           {medBatches.map((b) => {
-                            const d = daysUntil(b.expiryDate);
+                            const bCls = classifyBatchExpiry(b);
+                            const expiryCls =
+                              bCls.bucket === 'inactive'
+                                ? 'text-[#5A6056]'
+                                : bCls.bucket === 'expired'
+                                ? 'text-[#9E2A2B] font-semibold'
+                                : bCls.bucket === 'expiring_30'
+                                ? 'text-[#854532] font-semibold'
+                                : bCls.bucket === 'expiring_90'
+                                ? 'text-[#7A5B22] font-medium'
+                                : 'text-[#30342F]';
+                            const expiryLabel =
+                              bCls.bucket === 'inactive'
+                                ? b.status === 'rescued'
+                                  ? 'Rescued'
+                                  : b.status === 'returned'
+                                  ? 'Returned'
+                                  : 'Depleted'
+                                : bCls.bucket === 'expired'
+                                ? `Expired (${Math.abs(bCls.daysLeft)}d ago)`
+                                : `${bCls.daysLeft}d`;
                             return (
                               <tr key={b.id}>
                                 <td className="py-2.5 px-3 font-mono font-medium text-[#30342F]">
                                   {b.batchNumber}
                                 </td>
-                                <td
-                                  className={`py-2.5 px-3 font-mono tabular-nums ${
-                                    d <= 15
-                                      ? 'text-[#9E2A2B] font-medium'
-                                      : d <= 90
-                                      ? 'text-[#854532] font-medium'
-                                      : 'text-[#30342F]'
-                                  }`}
-                                >
-                                  {b.expiryDate} ({d <= 0 ? 'Expired' : `${d}d`})
+                                <td className={`py-2.5 px-3 font-mono tabular-nums ${expiryCls}`}>
+                                  {b.expiryDate} ({expiryLabel})
                                 </td>
                                 <td className="py-2.5 px-3 text-right font-mono tabular-nums font-medium">
                                   {b.quantity}

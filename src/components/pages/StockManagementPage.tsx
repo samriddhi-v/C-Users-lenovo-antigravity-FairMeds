@@ -17,8 +17,8 @@ import {
   findCatalogueMatches,
   lookupCatalogueByBarcode,
 } from '../../lib/catalogue';
-import { daysUntil } from '../../lib/demoStore';
 import { getText } from '../../lib/i18n';
+import { classifyBatchExpiry } from '../../lib/pharmacyMetrics';
 import type {
   CatalogueMedicine,
   ExtractedInvoiceItem,
@@ -53,6 +53,8 @@ interface StockManagementPageProps {
   lang: Language;
   initialAction?: StockMgmtAction;
   preselectedMedicineId?: string | null;
+  preselectedBatchId?: string | null;
+  selectionNonce?: number;
   prefilledDraft?: StockPrefillDraft | null;
   onClearPrefill?: () => void;
   onSelectContext?: (ctx: { medicineName?: string; batchNumber?: string }) => void;
@@ -140,10 +142,52 @@ const DEMO_INVOICE_EXTRACTION: ExtractedInvoicePayload = {
   ],
 };
 
+// Demonstrates duplicate invoice detection (KVR-2041 already exists), MRP mismatch vs catalogue, and batch conflict checks.
+const DEMO_DUPLICATE_MISMATCH_INVOICE: ExtractedInvoicePayload = {
+  invoiceNumber: 'KVR-2041',
+  supplierName: 'Kaveri Pharma Distributors (Demo)',
+  invoiceDate: new Date().toISOString().slice(0, 10),
+  totalAmount: 1940,
+  notes: 'Demo Validation Example: Triggers duplicate bill number (KVR-2041), catalogue MRP mismatch, and batch expiry conflict checks.',
+  isDemoExtraction: true,
+  items: [
+    {
+      brandName: 'Dolo 650 Tablet',
+      composition: 'Paracetamol IP',
+      strength: '650 mg',
+      dosageForm: 'Tablet',
+      packSize: '15 Tablets / Strip',
+      manufacturer: 'Micro Labs Ltd',
+      batchNumber: 'DL2509A',
+      expiryDate: '2027-01-15',
+      quantity: 20,
+      purchasePrice: 24.5,
+      mrp: 48.0, // Intentionally differs from catalogue MRP ₹33.76
+      uncertainFields: ['mrp'],
+    },
+    {
+      brandName: 'Azithral 500 Tablet',
+      composition: 'Azithromycin IP',
+      strength: '500 mg',
+      dosageForm: 'Tablet',
+      packSize: '5 Tablets / Strip',
+      manufacturer: 'Alembic Pharma',
+      batchNumber: 'AZ5108R',
+      expiryDate: '2027-11-30',
+      quantity: 15,
+      purchasePrice: 92.0,
+      mrp: 131.9,
+      uncertainFields: ['batchNumber'],
+    },
+  ],
+};
+
 export const StockManagementPage: React.FC<StockManagementPageProps> = ({
   lang,
   initialAction = 'add',
   preselectedMedicineId,
+  preselectedBatchId,
+  selectionNonce,
   prefilledDraft,
   onClearPrefill,
   onSelectContext,
@@ -254,19 +298,48 @@ export const StockManagementPage: React.FC<StockManagementPageProps> = ({
     preselectedMedicineId || medicines[0]?.id || ''
   );
   const medBatches = batches.filter((b) => b.medicineId === selectedMedId);
-  const [selectedBatchId, setSelectedBatchId] = useState<string>(medBatches[0]?.id || '');
+  const [selectedBatchId, setSelectedBatchId] = useState<string>(() => {
+    if (
+      preselectedBatchId &&
+      medBatches.some((b) => b.id === preselectedBatchId)
+    ) {
+      return preselectedBatchId;
+    }
+    return medBatches[0]?.id || '';
+  });
 
   useEffect(() => {
     if (preselectedMedicineId) {
       setSelectedMedId(preselectedMedicineId);
       setAction('edit');
+      if (preselectedBatchId) {
+        const match = batches.find(
+          (b) => b.id === preselectedBatchId && b.medicineId === preselectedMedicineId
+        );
+        if (match) {
+          setSelectedBatchId(match.id);
+        }
+      }
     }
-  }, [preselectedMedicineId]);
+  }, [preselectedMedicineId, preselectedBatchId, selectionNonce, batches]);
 
   useEffect(() => {
+    const validCurrent = batches.find(
+      (b) => b.id === selectedBatchId && b.medicineId === selectedMedId
+    );
+    if (validCurrent) return;
+    if (preselectedBatchId) {
+      const requested = batches.find(
+        (b) => b.id === preselectedBatchId && b.medicineId === selectedMedId
+      );
+      if (requested) {
+        setSelectedBatchId(requested.id);
+        return;
+      }
+    }
     const first = batches.find((b) => b.medicineId === selectedMedId);
     setSelectedBatchId(first?.id || '');
-  }, [selectedMedId, batches]);
+  }, [selectedMedId, selectedBatchId, preselectedBatchId, batches]);
 
   const activeBatch = batches.find((b) => b.id === selectedBatchId) || null;
   const [editQty, setEditQty] = useState<number>(activeBatch?.quantity ?? 0);
@@ -480,6 +553,14 @@ export const StockManagementPage: React.FC<StockManagementPageProps> = ({
     setDraftInvoice(DEMO_INVOICE_EXTRACTION);
     setExtractNotice(
       'Demonstration Mode: Sample invoice extraction loaded. Review and edit any field below before approving.'
+    );
+  };
+
+  const handleLoadDuplicateDemoInvoice = () => {
+    setExtractError(null);
+    setDraftInvoice(DEMO_DUPLICATE_MISMATCH_INVOICE);
+    setExtractNotice(
+      'Demonstration Validation Example: Duplicate bill number (KVR-2041), MRP mismatch vs catalogue, and batch conflict checks loaded for review.'
     );
   };
 
@@ -999,13 +1080,22 @@ export const StockManagementPage: React.FC<StockManagementPageProps> = ({
                   Upload an invoice photo, PDF, or CSV spreadsheet. Uncertain fields, duplicate bills, and batch mismatches are flagged before you approve.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={handleLoadDemoInvoice}
-                className="min-h-[40px] px-3.5 py-2 bg-[#EAE3D7] hover:bg-[#EAE3D7] border border-[#CFC6B6] text-xs font-medium text-[#30342F] rounded-md whitespace-nowrap"
-              >
-                Load Sample Demonstration Bill
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleLoadDemoInvoice}
+                  className="min-h-[40px] px-3.5 py-2 bg-[#EAE3D7] hover:bg-[#E1D8C8] border border-[#CFC6B6] text-xs font-medium text-[#30342F] rounded-md whitespace-nowrap"
+                >
+                  Load Sample Demonstration Bill
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLoadDuplicateDemoInvoice}
+                  className="min-h-[40px] px-3.5 py-2 bg-[#FFF6EA] hover:bg-[#F7E8D0] border border-[#D0B17B] text-xs font-medium text-[#7A5B22] rounded-md whitespace-nowrap"
+                >
+                  Test Duplicate & Mismatch Check
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1563,20 +1653,28 @@ export const StockManagementPage: React.FC<StockManagementPageProps> = ({
             </p>
             <div className="divide-y divide-[#EAE3D7]">
               {batches
-                .filter((b) => b.quantity > 0 && b.status !== 'rescued' && daysUntil(b.expiryDate) <= 90)
+                .filter((b) => classifyBatchExpiry(b).isAtRisk)
                 .map((b) => {
                   const riskVal = Math.round(b.purchasePrice * b.quantity);
-                  const d = daysUntil(b.expiryDate);
+                  const cls = classifyBatchExpiry(b);
                   return (
                     <div key={b.id} className="py-3 space-y-2">
                       <div className="flex justify-between text-sm">
                         <span className="font-medium text-[#30342F]">{b.brandName}</span>
                         <span
                           className={`font-mono text-xs font-medium ${
-                            d <= 15 ? 'text-[#9E2A2B]' : 'text-[#854532]'
+                            cls.bucket === 'expired' || cls.daysLeft <= 15
+                              ? 'text-[#9E2A2B]'
+                              : cls.bucket === 'expiring_30'
+                              ? 'text-[#854532]'
+                              : 'text-[#7A5B22]'
                           }`}
                         >
-                          {b.expiryDate} ({d}d)
+                          {b.expiryDate} (
+                          {cls.bucket === 'expired'
+                            ? `Expired ${Math.abs(cls.daysLeft)}d ago`
+                            : `${cls.daysLeft}d`}
+                          )
                         </span>
                       </div>
                       <p className="text-xs text-[#5A6056] font-mono">

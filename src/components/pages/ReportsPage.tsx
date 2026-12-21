@@ -5,9 +5,12 @@ import {
   StockHealthDonutChart,
   StockMovementBarChart,
 } from '../ApothecaryCharts';
-import { daysUntil } from '../../lib/demoStore';
 import { rankSuppliersDeterministically } from '../../lib/fairReachRanking';
 import { getText } from '../../lib/i18n';
+import {
+  classifyBatchExpiry,
+  summarizePharmacyInventory,
+} from '../../lib/pharmacyMetrics';
 import type {
   InvoiceRecord,
   Language,
@@ -81,24 +84,24 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
     return iso >= dateWindow.start && iso <= dateWindow.end;
   };
 
-  // 1. Stock Overview (Current physical shelf)
+  // 1 & 2. Stock Overview & Expiry Risk (Shared canonical metrics)
+  const invSummary = useMemo(
+    () => summarizePharmacyInventory(medicines, batches),
+    [medicines, batches]
+  );
   const totalUnits = medicines.reduce((acc, m) => acc + m.totalQty, 0);
   const mrpValue = medicines.reduce((acc, m) => acc + m.mrp * m.totalQty, 0);
   const purchaseCostValue = batches.reduce((acc, b) => acc + b.purchasePrice * b.quantity, 0);
-  const lowStockMeds = medicines.filter((m) => m.totalQty > 0 && m.totalQty <= m.reorderThreshold);
-  const outOfStockMeds = medicines.filter((m) => m.totalQty <= 0);
-  const healthyStockMeds = medicines.filter((m) => m.totalQty > m.reorderThreshold);
-
-  // 2. Expiry & Savings (Strictly Separated: At Risk vs Actually Saved)
-  const expiringBatches = useMemo(
-    () =>
-      batches
-        .filter((b) => b.quantity > 0 && b.status !== 'rescued' && daysUntil(b.expiryDate) <= 90)
-        .sort((a, b) => daysUntil(a.expiryDate) - daysUntil(b.expiryDate)),
-    [batches]
-  );
-  const expiring30Batches = expiringBatches.filter((b) => daysUntil(b.expiryDate) <= 30);
-  const valueAtRisk = expiringBatches.reduce((acc, b) => acc + b.purchasePrice * b.quantity, 0);
+  const {
+    lowStockMeds,
+    outOfStockMeds,
+    healthyMeds: healthyStockMeds,
+    expiredBatches,
+    expiring30Batches,
+    expiring31To90Batches,
+    atRiskBatches: expiringBatches,
+    valueAtRisk,
+  } = invSummary;
 
   const resolvedRescues = rescueCases.filter((r) => r.status === 'resolved');
   const expirySaved = resolvedRescues.reduce((acc, r) => acc + r.recoveredAmount, 0);
@@ -276,7 +279,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                 {totalUnits.toLocaleString('en-IN')} units
               </p>
               <p className="text-xs text-[#5A6056] mt-1">
-                Across {medicines.length} medicines · {batches.filter((b) => b.quantity > 0).length} active batches
+                Across {medicines.length} medicines · {invSummary.activeBatchesCount} active batches
               </p>
             </div>
 
@@ -335,22 +338,34 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                   ₹{Math.round(valueAtRisk).toLocaleString('en-IN')}
                 </p>
               </div>
-              <span className="text-xs font-mono text-[#854532]">
-                {expiringBatches.length} batches ({expiring30Batches.length} ≤ 30d)
+              <span className="text-xs font-mono text-[#854532] text-right">
+                {expiringBatches.length} active at risk
+                {expiredBatches.length > 0 ? ` · ${expiredBatches.length} expired` : ''} ·{' '}
+                {expiring30Batches.length} ≤30d · {expiring31To90Batches.length} 31–90d
               </span>
             </div>
 
             <div className="divide-y divide-[#B96F58]/30 text-xs">
-              {expiringBatches.slice(0, 4).map((b) => (
-                <div key={b.id} className="py-2 flex items-center justify-between gap-2">
-                  <span className="text-[#30342F] font-medium">
-                    {b.brandName} · Batch {b.batchNumber}
-                  </span>
-                  <span className="font-mono text-[#854532]">
-                    {b.quantity} qty · ₹{Math.round(b.purchasePrice * b.quantity)} · {daysUntil(b.expiryDate)}d
-                  </span>
-                </div>
-              ))}
+              {expiringBatches.slice(0, 4).map((b) => {
+                const cls = classifyBatchExpiry(b);
+                return (
+                  <div key={b.id} className="py-2 flex items-center justify-between gap-2">
+                    <span className="text-[#30342F] font-medium">
+                      {b.brandName} · Batch {b.batchNumber}
+                    </span>
+                    <span
+                      className={`font-mono ${
+                        cls.bucket === 'expired' ? 'text-[#9E2A2B] font-semibold' : 'text-[#854532]'
+                      }`}
+                    >
+                      {b.quantity} qty · ₹{Math.round(b.purchasePrice * b.quantity)} ·{' '}
+                      {cls.bucket === 'expired'
+                        ? `Expired (${Math.abs(cls.daysLeft)}d ago)`
+                        : `${cls.daysLeft}d`}
+                    </span>
+                  </div>
+                );
+              })}
               {expiringBatches.length === 0 && (
                 <p className="py-2 text-[#5A6056]">No active batches within 90-day expiry window.</p>
               )}

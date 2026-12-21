@@ -6,22 +6,24 @@ import {
   FileSearch,
   Loader2,
   MapPin,
-  Search,
   ShieldAlert,
   Store,
 } from 'lucide-react';
 import { postJson } from '../../lib/apiClient';
 import { CENTRAL_MEDICINE_CATALOGUE, findCatalogueMatches } from '../../lib/catalogue';
+import { listingMatchesMedicineQuery } from '../../lib/medicineSearch';
 import { getVerificationFreshness } from '../../lib/demoStore';
 import { getText } from '../../lib/i18n';
 import type { Language, MedicineItem, PublicAvailabilityItem } from '../../types/fairmeds';
 import { UploadMotifIllustration } from '../BotanicalGraphics';
+import { MedicineSearchBox } from '../MedicineSearchBox';
 
 interface FindMedicinesPageProps {
   lang: Language;
   medicines: MedicineItem[];
   publicAvailability: PublicAvailabilityItem[];
   onVerifyToday: (medicineId: string) => Promise<void>;
+  onOpenPatientPortal?: () => void;
 }
 
 interface ScannedMedicineEntry {
@@ -43,6 +45,7 @@ export const FindMedicinesPage: React.FC<FindMedicinesPageProps> = ({
   medicines,
   publicAvailability,
   onVerifyToday,
+  onOpenPatientPortal,
 }) => {
   const txt = getText(lang);
   const [mode, setMode] = useState<'search' | 'manage'>('search');
@@ -75,8 +78,7 @@ export const FindMedicinesPage: React.FC<FindMedicinesPageProps> = ({
     return publicAvailability.filter((item) => {
       if (!q) return true;
       return (
-        item.brandName.toLowerCase().includes(q) ||
-        item.composition.toLowerCase().includes(q) ||
+        listingMatchesMedicineQuery(item, q) ||
         item.locality.toLowerCase().includes(q)
       );
     });
@@ -160,25 +162,37 @@ export const FindMedicinesPage: React.FC<FindMedicinesPageProps> = ({
           <p className="text-sm text-[#5A6056] mt-1">{txt.findDesc}</p>
         </div>
 
-        <div className="inline-flex items-center gap-1 p-1 bg-[#EAE3D7] rounded-lg self-start">
-          <button
-            type="button"
-            onClick={() => setMode('search')}
-            className={`min-h-[38px] px-3.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
-              mode === 'search' ? 'bg-[#FFFCF6] text-[#30342F] shadow-sm' : 'text-[#5A6056]'
-            }`}
-          >
-            {txt.patientViewBtn}
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('manage')}
-            className={`min-h-[38px] px-3.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
-              mode === 'manage' ? 'bg-[#FFFCF6] text-[#30342F] shadow-sm' : 'text-[#5A6056]'
-            }`}
-          >
-            {txt.pharmacistViewBtn}
-          </button>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <div className="inline-flex items-center gap-1 p-1 bg-[#EAE3D7] rounded-lg">
+            <button
+              type="button"
+              onClick={() => setMode('search')}
+              className={`min-h-[38px] px-3.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
+                mode === 'search' ? 'bg-[#FFFCF6] text-[#30342F] shadow-sm' : 'text-[#5A6056]'
+              }`}
+            >
+              {txt.patientViewBtn}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('manage')}
+              className={`min-h-[38px] px-3.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
+                mode === 'manage' ? 'bg-[#FFFCF6] text-[#30342F] shadow-sm' : 'text-[#5A6056]'
+              }`}
+            >
+              {txt.pharmacistViewBtn}
+            </button>
+          </div>
+
+          {onOpenPatientPortal && (
+            <button
+              type="button"
+              onClick={onOpenPatientPortal}
+              className="min-h-[42px] px-3 py-1.5 text-xs font-medium text-[#315B4B] bg-[#FFFCF6] hover:bg-[#F3EDE2] border border-[#CFC6B6] rounded-lg whitespace-nowrap"
+            >
+              {lang === 'hi' ? 'मरीज़ पोर्टल (/patient) →' : 'Open Patient Portal (/patient) →'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -196,14 +210,16 @@ export const FindMedicinesPage: React.FC<FindMedicinesPageProps> = ({
               <div className="hidden sm:block shrink-0">
                 <UploadMotifIllustration variant="prescription" />
               </div>
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 text-[#5A6056] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
+              <div className="flex-1">
+                <MedicineSearchBox
                   value={queryText}
-                  onChange={(e) => setQueryText(e.target.value)}
+                  onChange={setQueryText}
+                  listings={publicAvailability}
+                  listingsLoaded
+                  lang={lang}
                   placeholder="Search by medicine name, brand, composition, or paste prescription line..."
-                  className="w-full min-h-[48px] pl-10 pr-4 bg-[#FFFCF6] border border-[#CFC6B6] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#315B4B]"
+                  ariaLabel="Search medicine name"
+                  inputClassName="w-full min-h-[48px] pl-10 pr-10 bg-[#FFFCF6] border border-[#CFC6B6] rounded-xl text-sm text-[#30342F] focus:outline-none focus:ring-2 focus:ring-[#315B4B]"
                 />
               </div>
             </div>
@@ -381,10 +397,6 @@ export const FindMedicinesPage: React.FC<FindMedicinesPageProps> = ({
                   <p className="text-xs text-[#5A6056]">
                     Composition: {catalogueMatch.composition} · Form: {catalogueMatch.dosageForm} ·{' '}
                     {catalogueMatch.packSize} · {catalogueMatch.manufacturer}
-                  </p>
-                  <p className="text-xs text-[#30342F] pt-1">
-                    <strong>Same-Composition Alternatives (for pharmacist check):</strong>{' '}
-                    {catalogueMatch.alternatives.join(' · ')}
                   </p>
                 </div>
               ) : (

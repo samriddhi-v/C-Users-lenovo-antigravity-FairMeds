@@ -21,7 +21,7 @@ import { ClinicWorkspace } from './components/clinic/ClinicWorkspace';
 import { WorkspaceEntryPage } from './components/workspace/WorkspaceEntryPage';
 import { MitraAssistant } from './components/MitraAssistant';
 import { FindMedicinesPage } from './components/pages/FindMedicinesPage';
-import { HomePage, type StockMgmtAction } from './components/pages/HomePage';
+import { HomePage, type NavigateOptions, type StockMgmtAction } from './components/pages/HomePage';
 import { MyStockPage } from './components/pages/MyStockPage';
 import { ReportsPage } from './components/pages/ReportsPage';
 import {
@@ -34,14 +34,40 @@ import {
 } from './components/pages/SuppliersOrdersPage';
 import { useAccountUtilities } from './hooks/useAccountUtilities';
 import { useAuthSession } from './hooks/useAuthSession';
+import { useClinicPreviewStore } from './hooks/useClinicPreviewStore';
 import { useClinicStore } from './hooks/useClinicStore';
 import { useFontScale, useTheme } from './hooks/useTheme';
 import { useUnifiedStore } from './hooks/useUnifiedStore';
 import { ThemeSwitcher } from './components/ThemeSwitcher';
 import { getText, NAV_LABELS } from './lib/i18n';
+import {
+  persistPreviewMode,
+  readInitialPreviewMode,
+  setPreviewQueryInUrl,
+} from './lib/previewMode';
 import { hrefFor, parseRoute, type AppRoute } from './lib/routes';
 import type { AccountModalSection, NotificationDestination } from './types/account';
-import type { AssistantDraftAction, Language, WorkspaceSection } from './types/fairmeds';
+import type {
+  AssistantDraftAction,
+  Language,
+  PharmacyProfile,
+  WorkspaceSection,
+} from './types/fairmeds';
+
+const EMPTY_PHARMACY_PLACEHOLDER: PharmacyProfile = {
+  id: '',
+  ownerId: '',
+  name: '',
+  drugLicenceNo: '',
+  gstin: '',
+  address: '',
+  city: '',
+  phone: '',
+  language: 'en',
+  notificationsEnabled: false,
+  expiryAlertDays: 90,
+  lowStockDefault: 15,
+};
 
 const SIX_SECTIONS: Array<{
   id: WorkspaceSection;
@@ -60,18 +86,23 @@ const LANG_KEY = 'fairmeds_lang';
 function WorkspaceShell() {
   const { themeMode, setThemeMode } = useTheme();
   const [route, setRoute] = useState<AppRoute>(() => parseRoute(window.location.pathname));
+  const [previewMode, setPreviewMode] = useState<boolean>(() => readInitialPreviewMode());
   const authSession = useAuthSession();
   const store = useUnifiedStore({
     user: authSession.user,
     authReady: authSession.authReady,
-    enablePharmacySync: route.view === 'pharmacy',
-    enablePublicListings: route.view === 'patient' || route.view === 'pharmacy',
+    isPreviewMode: previewMode,
+    enablePharmacySync: route.view === 'pharmacy' && !previewMode,
+    enablePublicListings:
+      (route.view === 'patient' && !previewMode) ||
+      (route.view === 'pharmacy' && !previewMode),
   });
   const clinic = useClinicStore(route.view === 'clinic' ? route.clinicId : undefined, {
     user: authSession.user,
     authReady: authSession.authReady,
-    enabled: route.view === 'clinic',
+    enabled: route.view === 'clinic' && !previewMode,
   });
+  const clinicPreview = useClinicPreviewStore(route.view === 'clinic' && previewMode);
   const [lang, setLang] = useState<Language>(() => {
     const saved = window.localStorage.getItem(LANG_KEY);
     return saved === 'hi' ? 'hi' : 'en';
@@ -79,9 +110,16 @@ function WorkspaceShell() {
   const section: WorkspaceSection = route.view === 'pharmacy' ? route.section : 'home';
   const [stockSubAction, setStockSubAction] = useState<StockMgmtAction>('add');
   const [editMedicineId, setEditMedicineId] = useState<string | null>(null);
+  const [editBatchId, setEditBatchId] = useState<string | null>(null);
+  const [editSelectionNonce, setEditSelectionNonce] = useState(0);
   const [myStockFilterOverride, setMyStockFilterOverride] = useState<
     'all' | 'low' | 'expiring' | 'out' | undefined
   >(undefined);
+  const [myStockFilterNonce, setMyStockFilterNonce] = useState(0);
+  const [suppliersTabOverride, setSuppliersTabOverride] = useState<
+    'suppliers' | 'group_orders' | undefined
+  >(undefined);
+  const [suppliersTabNonce, setSuppliersTabNonce] = useState(0);
   const [prefilledStockDraft, setPrefilledStockDraft] = useState<StockPrefillDraft | null>(null);
   const [prefilledPoolDraft, setPrefilledPoolDraft] = useState<PoolPrefillDraft | null>(null);
   const [selectedContext, setSelectedContext] = useState<{
@@ -95,12 +133,14 @@ function WorkspaceShell() {
   const [accountModalSection, setAccountModalSection] =
     useState<AccountModalSection>('profile');
 
+  const activePharmacy = store.pharmacy ?? EMPTY_PHARMACY_PLACEHOLDER;
+
   const account = useAccountUtilities({
-    uid: store.user?.uid,
-    userEmail: store.user?.email,
-    userDisplayName: store.user?.displayName,
+    uid: previewMode ? undefined : store.user?.uid,
+    userEmail: previewMode ? undefined : store.user?.email,
+    userDisplayName: previewMode ? 'Demo Owner' : store.user?.displayName,
     lang,
-    pharmacy: store.pharmacy,
+    pharmacy: activePharmacy,
     medicines: store.medicines,
     batches: store.batches,
     invoices: store.invoices,
@@ -112,16 +152,44 @@ function WorkspaceShell() {
 
   const txt = getText(lang);
 
-  const go = useCallback((next: AppRoute) => {
+  const go = useCallback((next: AppRoute, options?: { preview?: boolean }) => {
+    const nextPreview = options?.preview ?? previewMode;
     const href = hrefFor(next);
-    if (window.location.pathname !== href) {
-      window.history.pushState(null, '', href);
+    const fullNext = nextPreview ? `${href}?preview=demo` : href;
+    if (`${window.location.pathname}${window.location.search}` !== fullNext) {
+      window.history.pushState(null, '', fullNext);
+    }
+    if (options?.preview !== undefined) {
+      setPreviewMode(nextPreview);
+      persistPreviewMode(nextPreview);
     }
     setRoute(next);
+  }, [previewMode]);
+
+  const enterPreviewMode = useCallback(
+    (target?: AppRoute) => {
+      setPreviewMode(true);
+      persistPreviewMode(true);
+      if (target) {
+        go(target, { preview: true });
+      } else {
+        setPreviewQueryInUrl(true);
+      }
+    },
+    [go]
+  );
+
+  const exitPreviewMode = useCallback(() => {
+    setPreviewMode(false);
+    persistPreviewMode(false);
+    setPreviewQueryInUrl(false);
   }, []);
 
   useEffect(() => {
-    const onPop = () => setRoute(parseRoute(window.location.pathname));
+    const onPop = () => {
+      setRoute(parseRoute(window.location.pathname));
+      setPreviewMode(readInitialPreviewMode());
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
@@ -133,19 +201,41 @@ function WorkspaceShell() {
   useEffect(() => {
     const canonical = hrefFor(route);
     if (window.location.pathname !== canonical) {
-      window.history.replaceState(null, '', canonical);
+      window.history.replaceState(null, '', `${canonical}${window.location.search}`);
     }
     const titles: Record<AppRoute['view'], string> = {
       entry: 'FairMeds — Choose a workspace',
       about: 'FairMeds — How it works',
-      pharmacy: 'FairMeds — Pharmacy',
-      patient: 'FairMeds — Patient',
-      clinic: 'FairMeds — Clinic',
+      pharmacy: previewMode ? 'FairMeds — Pharmacy (Demo Preview)' : 'FairMeds — Pharmacy',
+      patient: previewMode ? 'FairMeds — Patient (Demo Preview)' : 'FairMeds — Patient',
+      clinic: previewMode ? 'FairMeds — Clinic (Demo Preview)' : 'FairMeds — Clinic',
     };
     document.title = titles[route.view];
-  }, [route]);
+  }, [route, previewMode]);
 
-  const navigateTo = (sec: WorkspaceSection, sub?: StockMgmtAction) => {
+  const navigateTo = (
+    sec: WorkspaceSection,
+    sub?: StockMgmtAction,
+    opts?: NavigateOptions
+  ) => {
+    if (sec === 'my_stock') {
+      setMyStockFilterOverride(opts?.myStockFilter ?? 'all');
+      setMyStockFilterNonce((n) => n + 1);
+    }
+    if (sec === 'suppliers_orders') {
+      setSuppliersTabOverride(opts?.suppliersTab ?? 'suppliers');
+      setSuppliersTabNonce((n) => n + 1);
+    }
+    if (sec === 'stock_management') {
+      if (opts?.medicineId !== undefined) {
+        setEditMedicineId(opts.medicineId);
+        setEditBatchId(opts.batchId ?? null);
+        setEditSelectionNonce((n) => n + 1);
+      } else {
+        setEditMedicineId(null);
+        setEditBatchId(null);
+      }
+    }
     go({ view: 'pharmacy', section: sec });
     if (sub) setStockSubAction(sub);
     setMobileMenuOpen(false);
@@ -161,18 +251,16 @@ function WorkspaceShell() {
       openAccountSection(dest.tab);
       return;
     }
-    if (dest.section === 'my_stock' && dest.myStockFilter) {
-      setMyStockFilterOverride(dest.myStockFilter);
-    }
-    navigateTo(dest.section, dest.subAction);
+    navigateTo(dest.section, dest.subAction, {
+      myStockFilter: dest.section === 'my_stock' ? dest.myStockFilter : undefined,
+    });
   };
 
   const handleAssistantDraftAction = (action: AssistantDraftAction) => {
     if (action.type === 'navigate' && action.section) {
-      if (action.section === 'my_stock' && action.filter) {
-        setMyStockFilterOverride(action.filter);
-      }
-      navigateTo(action.section, action.subAction);
+      navigateTo(action.section, action.subAction, {
+        myStockFilter: action.section === 'my_stock' ? action.filter : undefined,
+      });
       return;
     }
 
@@ -184,7 +272,7 @@ function WorkspaceShell() {
 
     if (action.type === 'prefill_pool_demand' && action.poolDraft) {
       setPrefilledPoolDraft(action.poolDraft);
-      navigateTo('suppliers_orders');
+      navigateTo('suppliers_orders', undefined, { suppliersTab: 'group_orders' });
     }
   };
 
@@ -235,9 +323,12 @@ function WorkspaceShell() {
           reduceMotion={account.ext.reduceMotionMode}
           onChangeLang={handleLanguageChange}
           onChangeTheme={setThemeMode}
-          onEnterPharmacy={() => go({ view: 'pharmacy', section: 'home' })}
-          onEnterPatient={() => go({ view: 'patient' })}
-          onEnterClinic={() => go({ view: 'clinic' })}
+          onEnterPharmacy={() => go({ view: 'pharmacy', section: 'home' }, { preview: false })}
+          onEnterPatient={() => go({ view: 'patient' }, { preview: false })}
+          onEnterClinic={() => go({ view: 'clinic' }, { preview: false })}
+          onPreviewPharmacy={() => enterPreviewMode({ view: 'pharmacy', section: 'home' })}
+          onPreviewPatient={() => enterPreviewMode({ view: 'patient' })}
+          onPreviewClinic={() => enterPreviewMode({ view: 'clinic', section: 'dashboard' })}
         />
       </div>
     );
@@ -276,8 +367,11 @@ function WorkspaceShell() {
           lang={lang}
           themeMode={themeMode}
           reduceMotion={account.ext.reduceMotionMode}
+          isPreviewMode={previewMode}
+          onExitPreview={exitPreviewMode}
+          onResetDemo={previewMode ? store.resetDemoData : undefined}
           verifiedPublicListings={store.verifiedPublicListings}
-          sampleListings={store.publicAvailability}
+          sampleListings={store.demoPublicAvailability}
           publicCloudLoaded={store.publicCloudLoaded}
           signedInLabel={signedInLabel}
           onChangeLang={handleLanguageChange}
@@ -297,14 +391,192 @@ function WorkspaceShell() {
         <ClinicWorkspace
           lang={lang}
           themeMode={themeMode}
+          fontScale={fontScale}
           reduceMotion={account.ext.reduceMotionMode}
+          isPreviewMode={previewMode}
+          onEnterPreview={() => enterPreviewMode({ view: 'clinic', section: route.section || 'dashboard' })}
+          onExitPreview={exitPreviewMode}
+          onResetDemo={previewMode ? clinicPreview.resetDemoData : undefined}
+          demoRecoveryNotice={previewMode ? clinicPreview.demoRecoveryNotice : null}
+          onDismissDemoRecovery={clinicPreview.dismissDemoRecoveryNotice}
           authSession={authSession}
-          clinic={clinic}
+          clinic={previewMode ? clinicPreview : clinic}
           requestedClinicId={route.clinicId}
+          section={route.section || 'dashboard'}
+          onNavigateSection={(sec) =>
+            go({ view: 'clinic', clinicId: route.clinicId, section: sec })
+          }
           onChangeLang={handleLanguageChange}
           onChangeTheme={setThemeMode}
+          onChangeFontScale={setFontScale}
           onBack={() => go({ view: 'entry' })}
         />
+      </div>
+    );
+  }
+
+  // Strict Pharmacy access gate when NOT in explicit demo preview mode.
+  // Never auto-provisions a Pharmacy owner record or falls back to demoState when signed in.
+  if (!previewMode && !store.pharmacy) {
+    const hi = lang === 'hi';
+    const isCheckingAuth = !authSession.authReady;
+    const isCheckingProfile = Boolean(authSession.user) && !store.pharmacyLoaded;
+    const isPermissionDenied =
+      Boolean(authSession.user) && store.pharmacyErrorKind === 'permission_denied';
+
+    return (
+      <div
+        className={`min-h-screen bg-[var(--fm-bg)] text-[var(--fm-text)] flex flex-col ${shellClass}`}
+      >
+        <header className="sticky top-0 z-30 fm-glass-header text-[#FFFCF6] px-4 sm:px-6 min-h-[64px] py-2 flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => go({ view: 'entry' })}
+            className="inline-flex items-center gap-2.5 text-xl font-bold tracking-tight text-[#FFFCF6] whitespace-nowrap font-display"
+          >
+            <FairMedsLogoMark className="w-8 h-8" variant="light" />
+            <span>FairMeds</span>
+          </button>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <ThemeSwitcher
+              themeMode={themeMode}
+              onChange={setThemeMode}
+              lang={lang}
+              compact
+              tone="dark"
+            />
+            <button
+              type="button"
+              onClick={() => handleLanguageChange(lang === 'en' ? 'hi' : 'en')}
+              className="min-h-[38px] px-3 py-1.5 bg-[#FFFCF6]/10 hover:bg-[#FFFCF6]/18 border border-[#FFFCF6]/20 rounded-lg text-xs font-medium text-[#FFFCF6] inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Languages className="w-4 h-4 text-[#F5DFB0]" />
+              <span>{lang === 'en' ? 'हिन्दी' : 'English'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => go({ view: 'entry' })}
+              className="min-h-[38px] px-3 py-1.5 bg-[#FFFCF6]/10 hover:bg-[#FFFCF6]/18 border border-[#FFFCF6]/20 rounded-lg text-xs font-medium text-[#FFFCF6] whitespace-nowrap"
+            >
+              {hi ? 'कार्यस्थान' : 'Workspaces'}
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 flex items-center justify-center px-4 py-10">
+          <div className="w-full max-w-lg rounded-3xl border border-[var(--fm-border-strong)] bg-[var(--fm-surface)] p-6 sm:p-8 shadow-sm space-y-5">
+            {isCheckingAuth || isCheckingProfile ? (
+              <div className="py-6 text-center space-y-2 text-sm text-[var(--fm-muted)]">
+                <p className="font-semibold text-[var(--fm-heading)]">
+                  {hi ? 'फार्मेसी पहुँच की जाँच हो रही है…' : 'Checking Pharmacy workspace access…'}
+                </p>
+                <p className="text-xs">
+                  {hi
+                    ? 'कोई भी रिकॉर्ड अपने आप बनाया या बदला नहीं जा रहा है।'
+                    : 'No Pharmacy records are created automatically.'}
+                </p>
+              </div>
+            ) : !authSession.user ? (
+              <>
+                <div className="space-y-2">
+                  <p className="text-[0.6875rem] font-semibold uppercase tracking-[0.14em] text-[var(--fm-accent)]">
+                    {hi ? 'फार्मेसी कार्यस्थान' : 'Pharmacy Workspace'}
+                  </p>
+                  <h1 className="font-display text-2xl font-semibold text-[var(--fm-heading)]">
+                    {hi ? 'साइन इन करें या डेमो प्रीव्यू देखें' : 'Sign in or explore Demo Preview'}
+                  </h1>
+                  <p className="text-sm text-[var(--fm-muted)] leading-relaxed">
+                    {hi
+                      ? 'लाइव फार्मेसी डेटा देखने के लिए अधिकृत खाते से साइन इन करें। सैंपल डेटा केवल स्पष्ट डेमो प्रीव्यू मोड में अलग से चलता है और कभी Firebase में सहेजा नहीं जाता।'
+                      : 'Sign in with an authorised Pharmacy account to access live store records. Sample data runs strictly inside the isolated Demo Preview mode and never writes to Firebase.'}
+                  </p>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <button
+                    type="button"
+                    disabled={authSession.signingInGoogle}
+                    onClick={() => void authSession.signInWithGoogle()}
+                    className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--fm-primary-bg)] hover:bg-[var(--fm-primary-hover)] text-[var(--fm-primary-fg)] text-sm font-semibold disabled:opacity-60"
+                  >
+                    {authSession.signingInGoogle
+                      ? hi
+                        ? 'साइन इन हो रहा है…'
+                        : 'Signing in…'
+                      : hi
+                      ? 'Google से साइन इन करें'
+                      : 'Sign in with Google'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => enterPreviewMode({ view: 'pharmacy', section })}
+                    className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl border border-[var(--fm-border-strong)] bg-[var(--fm-surface-alt)] hover:bg-[var(--fm-hover)] text-[var(--fm-text)] text-sm font-semibold"
+                  >
+                    {hi ? 'डेमो प्रीव्यू खोलें' : 'Open Demo Preview'}
+                  </button>
+                </div>
+                <p className="text-xs text-[var(--fm-muted)]">
+                  {hi
+                    ? 'ईमेल/पासवर्ड साइन-इन और फार्मेसी मालिक आवेदन अगला चरण (Phase 1–3) में जोड़े जाएँगे।'
+                    : 'Shared Email/Password sign-in, account linking, and Pharmacy owner applications follow in Phases 1–3.'}
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="space-y-2">
+                  <p className="text-[0.6875rem] font-semibold uppercase tracking-[0.14em] text-[var(--fm-terracotta-fg)]">
+                    {isPermissionDenied
+                      ? hi
+                        ? 'पहुँच अस्वीकृत'
+                        : 'Access Not Authorised'
+                      : hi
+                      ? 'कोई कार्यस्थान नहीं'
+                      : 'No Workspace Linked'}
+                  </p>
+                  <h1 className="font-display text-2xl font-semibold text-[var(--fm-heading)]">
+                    {isPermissionDenied
+                      ? hi
+                        ? 'इस फार्मेसी तक आपकी पहुँच नहीं है'
+                        : 'Pharmacy access is not authorised'
+                      : hi
+                      ? 'इस खाते से कोई फार्मेसी नहीं जुड़ी है'
+                      : 'No Pharmacy workspace found'}
+                  </h1>
+                  <p className="text-sm text-[var(--fm-muted)] leading-relaxed">
+                    {store.pharmacyErrorMessage ||
+                      (hi
+                        ? `${signedInLabel || 'आपके खाते'} के लिए कोई पंजीकृत फार्मेसी नहीं मिली। सुरक्षा कारणों से FairMeds अपने आप कोई फार्मेसी या सैंपल डेटा नहीं बनाता।`
+                        : `No registered Pharmacy workspace was found for ${signedInLabel || 'your account'}. For safety, FairMeds never auto-creates a Pharmacy or falls back to sample data when signed in.`)}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => enterPreviewMode({ view: 'pharmacy', section })}
+                    className="min-h-[42px] px-4 py-2 rounded-xl bg-[var(--fm-primary-bg)] hover:bg-[var(--fm-primary-hover)] text-[var(--fm-primary-fg)] text-xs font-semibold"
+                  >
+                    {hi ? 'डेमो प्रीव्यू खोलें (सैंपल डेटा)' : 'Open Demo Preview (Sample Data)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={store.retryPharmacyLoad}
+                    className="min-h-[42px] px-4 py-2 rounded-xl border border-[var(--fm-border-strong)] bg-[var(--fm-surface-alt)] hover:bg-[var(--fm-hover)] text-[var(--fm-text)] text-xs font-semibold"
+                  >
+                    {hi ? 'पुनः जाँच करें' : 'Check again'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void authSession.signOutUser()}
+                    className="min-h-[42px] px-4 py-2 rounded-xl border border-[var(--fm-border-strong)] text-[var(--fm-muted)] hover:text-[var(--fm-text)] text-xs font-semibold"
+                  >
+                    {hi ? 'साइन आउट' : 'Sign out'}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </main>
+        {authNoticeBanner}
       </div>
     );
   }
@@ -346,8 +618,21 @@ function WorkspaceShell() {
 
           <span className="hidden md:inline-flex items-center gap-1.5 text-[0.6875rem] font-medium text-[#E3ECE5] bg-[#173024]/50 border border-[#FFFCF6]/15 px-2.5 py-1 rounded-full mr-1">
             <span className="w-1.5 h-1.5 rounded-full bg-[#D0B17B]" />
-            {store.isCloud ? txt.cloudBadge : txt.demoBadge}
+            {previewMode
+              ? lang === 'hi'
+                ? 'डेमो प्रीव्यू (सैंपल डेटा)'
+                : 'Demo Preview (Sample Data)'
+              : txt.cloudBadge}
           </span>
+          {previewMode && (
+            <button
+              type="button"
+              onClick={exitPreviewMode}
+              className="min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold border border-[#F5DFB0]/45 bg-[#D0B17B]/20 hover:bg-[#D0B17B]/30 text-[#F5DFB0] whitespace-nowrap transition-colors"
+            >
+              {lang === 'hi' ? 'प्रीव्यू बंद करें' : 'Exit preview'}
+            </button>
+          )}
 
           <div className="hidden sm:block">
             <ThemeSwitcher
@@ -382,7 +667,7 @@ function WorkspaceShell() {
           <AccountMenuDropdown
             lang={lang}
             tone="dark"
-            pharmacyName={store.pharmacy.name}
+            pharmacyName={activePharmacy.name}
             ownerName={account.ext.ownerName}
             isCloud={store.isCloud}
             unreadCount={account.unreadCount}
@@ -413,9 +698,9 @@ function WorkspaceShell() {
               {lang === 'hi' ? 'फार्मेसी' : 'Pharmacy'}
             </p>
             <p className="text-xs font-semibold text-[#30342F] truncate mt-1">
-              {store.pharmacy.name}
+              {activePharmacy.name}
             </p>
-            <p className="text-xs text-[#5A6056] truncate mt-0.5">{store.pharmacy.city}</p>
+            <p className="text-xs text-[#5A6056] truncate mt-0.5">{activePharmacy.city}</p>
           </div>
 
           <nav className="p-3 space-y-1 flex-1">
@@ -473,15 +758,33 @@ function WorkspaceShell() {
 
         {/* Main Viewport */}
         <main className="flex-1 min-w-0 px-4 sm:px-6 md:pr-20 lg:pl-10 lg:pr-24 py-7 pb-24 max-w-[1160px] mx-auto w-full fm-enter" key={section}>
+          {previewMode && store.demoRecoveryNotice && (
+            <div
+              role="status"
+              className="mb-5 rounded-xl border border-[var(--fm-warn-border)] bg-[var(--fm-warn-bg)] px-4 py-3 text-xs text-[var(--fm-warn-fg)] flex items-center justify-between gap-3"
+            >
+              <span>{store.demoRecoveryNotice}</span>
+              <button
+                type="button"
+                onClick={store.dismissDemoRecoveryNotice}
+                className="font-semibold underline shrink-0 cursor-pointer"
+              >
+                {lang === 'hi' ? 'बंद करें' : 'Dismiss'}
+              </button>
+            </div>
+          )}
           {section === 'home' && (
             <HomePage
               lang={lang}
-              pharmacyName={store.pharmacy.name}
+              pharmacyName={activePharmacy.name}
               medicines={store.medicines}
               batches={store.batches}
               invoices={store.invoices}
               rescueCases={store.rescueCases}
               pools={store.pools}
+              poolRequests={store.poolRequests}
+              supplierOrders={store.supplierOrders}
+              stockLogs={store.stockLogs}
               onNavigate={navigateTo}
             />
           )}
@@ -492,10 +795,10 @@ function WorkspaceShell() {
               medicines={store.medicines}
               batches={store.batches}
               filterOverride={myStockFilterOverride}
+              filterNonce={myStockFilterNonce}
               onSelectContext={setSelectedContext}
               onEditInStockManagement={(medId) => {
-                setEditMedicineId(medId);
-                navigateTo('stock_management', 'edit');
+                navigateTo('stock_management', 'edit', { medicineId: medId });
               }}
               onAutofillAddStock={(draft) => {
                 setPrefilledStockDraft(draft);
@@ -509,6 +812,8 @@ function WorkspaceShell() {
               lang={lang}
               initialAction={stockSubAction}
               preselectedMedicineId={editMedicineId}
+              preselectedBatchId={editBatchId}
+              selectionNonce={editSelectionNonce}
               prefilledDraft={prefilledStockDraft}
               onClearPrefill={() => setPrefilledStockDraft(null)}
               onSelectContext={setSelectedContext}
@@ -530,6 +835,7 @@ function WorkspaceShell() {
               medicines={store.medicines}
               publicAvailability={store.publicAvailability}
               onVerifyToday={store.verifyAvailabilityToday}
+              onOpenPatientPortal={() => go({ view: 'patient' })}
             />
           )}
 
@@ -541,6 +847,8 @@ function WorkspaceShell() {
               supplierOrders={store.supplierOrders}
               pools={store.pools}
               poolRequests={store.poolRequests}
+              tabOverride={suppliersTabOverride}
+              tabNonce={suppliersTabNonce}
               prefilledPoolDraft={prefilledPoolDraft}
               onClearPoolPrefill={() => setPrefilledPoolDraft(null)}
               onPlaceOrder={store.placeSupplierOrder}
@@ -573,7 +881,7 @@ function WorkspaceShell() {
         initialSection={accountModalSection}
         lang={lang}
         isCloud={store.isCloud}
-        pharmacy={store.pharmacy}
+        pharmacy={activePharmacy}
         ext={account.ext}
         notifications={account.notifications}
         themeMode={themeMode}
@@ -606,7 +914,7 @@ function WorkspaceShell() {
       <MitraAssistant
         lang={lang}
         userRole="pharmacist"
-        workspaceName={store.pharmacy.name}
+        workspaceName={activePharmacy.name}
         currentSection={section}
         selectedContext={selectedContext}
         reduceMotion={account.ext.reduceMotionMode}

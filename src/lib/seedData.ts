@@ -18,6 +18,15 @@ function addDaysIso(days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/**
+ * @deprecated NEVER call this function automatically on sign-in or workspace mount.
+ * Automatic seeding silently provisioned owner records, sample inventory, public listings,
+ * and shared supplier/pool documents in production Firestore for any signed-in user.
+ *
+ * Kept only for historical reference until Phase 3/4 removes or replaces it with
+ * explicit owner application onboarding. Development previews must use `src/lib/demoStore.ts`
+ * via explicit Demo/Preview mode instead.
+ */
 export async function ensurePharmacySeeded(user: User): Promise<void> {
   const uid = user.uid;
   const pharmacyRef = doc(db, 'pharmacies', uid);

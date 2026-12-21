@@ -40,12 +40,17 @@
     /* Semantic surface & text roles */
     --fm-bg: var(--fm-oat);
     --fm-surface: var(--fm-ivory);
+    --fm-surface-2: var(--fm-parchment);
     --fm-surface-alt: var(--fm-parchment);
     --fm-hover: #e5ddd0;
     --fm-input-bg: #fffcf6;
     --fm-text: var(--fm-charcoal);
+    --fm-text-soft: #434940;
     --fm-heading: var(--fm-deep-forest);
     --fm-accent: var(--fm-forest);
+    --fm-accent-deep: #244536;
+    --fm-warn: #854532;
+    --fm-danger: #9e2a2b;
     --fm-header: rgba(255, 252, 246, 0.94);
     /* Action fills — guaranteed contrast with foreground */
     --fm-primary-bg: #315b4b;
@@ -126,12 +131,17 @@
     /* Semantic surface & text roles */
     --fm-bg: #121915;
     --fm-surface: #1b2520;
+    --fm-surface-2: #25332c;
     --fm-surface-alt: #25332c;
     --fm-hover: #2d3e35;
     --fm-input-bg: #161f1a;
     --fm-text: #f1ebdf;
+    --fm-text-soft: #d5ded2;
     --fm-heading: #e6efe7;
     --fm-accent: #8fc1a8;
+    --fm-accent-deep: #6fa88d;
+    --fm-warn: #f0d59b;
+    --fm-danger: #f3aba8;
     --fm-header: rgba(20, 29, 24, 0.94);
     /* Action fills — guaranteed contrast with foreground (no green-on-green) */
     --fm-primary-bg: #315b4b;

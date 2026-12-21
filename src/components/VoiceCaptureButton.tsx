@@ -1,27 +1,44 @@
 import React, { useRef, useState } from 'react';
 import { Loader2, Mic, Square } from 'lucide-react';
 import { postJson } from '../lib/apiClient';
+import type { Language } from '../types/fairmeds';
+
+export interface VoiceTranscriptMeta {
+  detectedLanguage?: string;
+  languageLabel?: string;
+  isMixedLanguage?: boolean;
+}
 
 interface VoiceCaptureButtonProps {
   label?: string;
+  lang?: Language;
   compact?: boolean;
-  onTranscript: (transcript: string) => void;
+  onTranscript: (transcript: string, meta?: VoiceTranscriptMeta) => void;
   onError?: (errMsg: string) => void;
   onStateChange?: (state: { recording: boolean; transcribing: boolean }) => void;
 }
 
 export const VoiceCaptureButton: React.FC<VoiceCaptureButtonProps> = ({
-  label = 'Speak (Hindi / Hinglish / EN)',
+  label,
+  lang = 'en',
   compact = false,
   onTranscript,
   onError,
   onStateChange,
 }) => {
+  const hi = lang === 'hi';
   const [recording, setRecording] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<BlobPart[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
+
+  const defaultLabel =
+    label !== undefined
+      ? label
+      : hi
+      ? 'बोलें (हिंदी / Hinglish / EN)'
+      : 'Speak (Auto language)';
 
   const updateStatus = (nextRec: boolean, nextTrans: boolean) => {
     setRecording(nextRec);
@@ -40,6 +57,15 @@ export const VoiceCaptureButton: React.FC<VoiceCaptureButtonProps> = ({
     if (recording && recorderRef.current) {
       recorderRef.current.stop();
       updateStatus(false, transcribing);
+      return;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      onError?.(
+        hi
+          ? 'इस ब्राउज़र में वॉइस रिकॉर्डिंग उपलब्ध नहीं है। कृपया सीधे टाइप करें।'
+          : 'Voice recording is unavailable in this browser. Please type your message directly.'
+      );
       return;
     }
 
@@ -62,7 +88,11 @@ export const VoiceCaptureButton: React.FC<VoiceCaptureButtonProps> = ({
         stopTracks();
         const blob = new Blob(chunksRef.current, { type: mimeType });
         if (blob.size < 200) {
-          onError?.('Recording was too short. Please try speaking again.');
+          onError?.(
+            hi
+              ? 'रिकॉर्डिंग बहुत छोटी थी। कृपया फिर से बोलें।'
+              : 'Recording was too short. Please try speaking again.'
+          );
           updateStatus(false, false);
           return;
         }
@@ -78,16 +108,35 @@ export const VoiceCaptureButton: React.FC<VoiceCaptureButtonProps> = ({
             r.readAsDataURL(blob);
           });
 
-          const data = await postJson<{ transcript?: string }>('/api/ai/transcribe-audio', {
+          const data = await postJson<{
+            transcript?: string;
+            detectedLanguage?: string;
+            languageLabel?: string;
+            isMixedLanguage?: boolean;
+          }>('/api/ai/transcribe-audio', {
             audioBase64: base64,
             mimeType,
           });
           if (!data.transcript) {
-            throw new Error('Could not transcribe voice recording.');
+            throw new Error(
+              hi
+                ? 'आवाज़ स्पष्ट नहीं सुनी जा सकी। कृपया फिर से प्रयास करें।'
+                : 'Could not transcribe voice recording clearly.'
+            );
           }
-          onTranscript(data.transcript);
+          onTranscript(data.transcript, {
+            detectedLanguage: data.detectedLanguage,
+            languageLabel: data.languageLabel,
+            isMixedLanguage: data.isMixedLanguage,
+          });
         } catch (err) {
-          onError?.(err instanceof Error ? err.message : 'Transcription failed.');
+          onError?.(
+            err instanceof Error
+              ? err.message
+              : hi
+              ? 'वॉइस ट्रांसक्रिप्शन अभी उपलब्ध नहीं है।'
+              : 'Voice transcription is unavailable right now.'
+          );
         } finally {
           updateStatus(false, false);
         }
@@ -100,35 +149,68 @@ export const VoiceCaptureButton: React.FC<VoiceCaptureButtonProps> = ({
       stopTracks();
       updateStatus(false, false);
       onError?.(
-        'Microphone access is unavailable here. You can type or paste your Hindi/Hinglish command directly.'
+        hi
+          ? 'माइक्रोफ़ोन एक्सेस उपलब्ध नहीं है। आप सीधे हिंदी, Hinglish या English में टाइप कर सकते हैं।'
+          : 'Microphone access is unavailable here. You can type in English, Hindi, Hinglish, or regional languages directly.'
       );
     }
   };
+
+  const buttonText = transcribing
+    ? compact && defaultLabel === ''
+      ? ''
+      : hi
+      ? 'लिखा जा रहा है…'
+      : 'Transcribing…'
+    : recording
+    ? compact && defaultLabel === ''
+      ? ''
+      : hi
+      ? 'रोकें'
+      : 'Stop Recording'
+    : defaultLabel;
 
   return (
     <button
       type="button"
       onClick={handleToggle}
       disabled={transcribing}
-      aria-label={label}
+      title={
+        recording
+          ? hi
+            ? 'रिकॉर्डिंग रोकें'
+            : 'Stop recording'
+          : transcribing
+          ? hi
+            ? 'आवाज़ पढ़ी जा रही है…'
+            : 'Transcribing…'
+          : hi
+          ? 'बोलकर संदेश भेजें (हिंदी, Hinglish, EN व क्षेत्रीय भाषाएँ)'
+          : 'Speak in English, Hindi, Hinglish, or supported regional languages'
+      }
+      aria-label={
+        recording
+          ? hi
+            ? 'रिकॉर्डिंग रोकें'
+            : 'Stop voice recording'
+          : defaultLabel || (hi ? 'आवाज़ से संदेश भेजें' : 'Speak message')
+      }
       className={`${
-        compact ? 'min-h-[38px] px-3 py-1.5 text-xs' : 'min-h-[44px] px-4 py-2 text-sm'
-      } rounded-lg border font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap ${
+        compact ? 'min-h-[40px] px-2.5 py-1.5 text-xs' : 'min-h-[44px] px-4 py-2 text-sm'
+      } rounded-lg border font-medium inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
         recording
           ? 'bg-[#9E2A2B] text-[#FFFCF6] border-[#9E2A2B]'
-          : 'bg-[#FFFCF6] hover:bg-[#EAE3D7] text-[#315B4B] border-[#CFC6B6]'
+          : 'bg-[var(--fm-surface)] hover:bg-[var(--fm-surface-2)] text-[var(--fm-accent)] border-[var(--fm-border-strong)]'
       } disabled:opacity-60`}
     >
       {transcribing ? (
-        <Loader2 className="w-4 h-4 animate-spin" />
+        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
       ) : recording ? (
-        <Square className="w-3.5 h-3.5 fill-current" />
+        <Square className="w-3.5 h-3.5 fill-current shrink-0" />
       ) : (
-        <Mic className="w-4 h-4" />
+        <Mic className="w-4 h-4 shrink-0" />
       )}
-      <span>
-        {transcribing ? 'Transcribing...' : recording ? 'Stop Recording' : label}
-      </span>
+      {buttonText && <span>{buttonText}</span>}
     </button>
   );
 };

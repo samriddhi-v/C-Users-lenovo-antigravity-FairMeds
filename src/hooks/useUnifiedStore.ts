@@ -18,7 +18,15 @@ import {
   testFirestoreConnection,
 } from '../lib/firebase';
 import { createInitialDemoState, type WorkspaceState } from '../lib/demoStore';
-import { ensurePharmacySeeded } from '../lib/seedData';
+import {
+  isValidPharmacyDemoState,
+  LEGACY_PHARMACY_DEMO_STORAGE_KEY,
+  loadDemoEnvelope,
+  PHARMACY_DEMO_SCHEMA_VERSION,
+  PHARMACY_DEMO_STORAGE_KEY,
+  saveDemoEnvelope,
+  subscribeDemoStorageEvent,
+} from '../lib/demoPersistence';
 import type {
   ExtractedInvoiceItem,
   Language,
@@ -34,18 +42,37 @@ import type {
   SupplierProfile,
 } from '../types/fairmeds';
 
-const DEMO_STORAGE_KEY = 'fairmeds_demo_state_v2';
+function migrateLegacyPharmacyDemoState(raw: unknown): WorkspaceState | null {
+  if (!isValidPharmacyDemoState(raw)) return null;
+  const fresh = createInitialDemoState();
+  // Preserve user-edited records while ensuring all arrays exist.
+  return {
+    pharmacy: { ...fresh.pharmacy, ...raw.pharmacy },
+    medicines: raw.medicines,
+    batches: raw.batches,
+    stockLogs: raw.stockLogs,
+    invoices: raw.invoices,
+    rescueCases: raw.rescueCases,
+    supplierOrders: raw.supplierOrders,
+    poolRequests: raw.poolRequests,
+    suppliers: raw.suppliers.length > 0 ? raw.suppliers : fresh.suppliers,
+    pools: raw.pools.length > 0 ? raw.pools : fresh.pools,
+    publicAvailability:
+      raw.publicAvailability.length > 0 ? raw.publicAvailability : fresh.publicAvailability,
+  };
+}
 
-function loadLocalDemoState(): WorkspaceState {
-  try {
-    const raw = localStorage.getItem(DEMO_STORAGE_KEY);
-    if (raw) {
-      return JSON.parse(raw) as WorkspaceState;
-    }
-  } catch {
-    // ignore storage parse failure
-  }
-  return createInitialDemoState();
+function loadLocalDemoState(allowWrite: boolean) {
+  return loadDemoEnvelope<WorkspaceState>({
+    key: PHARMACY_DEMO_STORAGE_KEY,
+    legacyKey: LEGACY_PHARMACY_DEMO_STORAGE_KEY,
+    schemaVersion: PHARMACY_DEMO_SCHEMA_VERSION,
+    createDefault: createInitialDemoState,
+    validate: isValidPharmacyDemoState,
+    migrateLegacy: migrateLegacyPharmacyDemoState,
+    workspaceLabel: 'Pharmacy',
+    allowWrite,
+  });
 }
 
 function nowLabels() {
@@ -56,19 +83,48 @@ function nowLabels() {
   };
 }
 
+export type PharmacyErrorKind = 'none' | 'permission_denied' | 'network' | 'unknown';
+
 export interface UseUnifiedStoreOptions {
   /** Shared user from useAuthSession (avoids duplicate onAuthStateChanged listeners). */
   user?: User | null;
   /** Shared authReady from useAuthSession. */
   authReady?: boolean;
-  /** When true, runs ensurePharmacySeeded and attaches private Pharmacy listeners. */
+  /**
+   * When true, runs the Pharmacy workspace strictly against local isolated demoState.
+   * Zero private Firestore subscriptions or writes are performed.
+   */
+  isPreviewMode?: boolean;
+  /** When true (and not in preview mode), subscribes read-only to the signed-in user's Pharmacy doc. */
   enablePharmacySync?: boolean;
   /** When true, subscribes to publicAvailability listings (Patient & Pharmacy). */
   enablePublicListings?: boolean;
 }
 
+function classifyPharmacyError(err: unknown): { kind: PharmacyErrorKind; message: string } {
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  const lower = raw.toLowerCase();
+  if (lower.includes('permission-denied') || lower.includes('insufficient permissions')) {
+    return {
+      kind: 'permission_denied',
+      message: 'Access to this Pharmacy workspace is not authorised for your account.',
+    };
+  }
+  if (lower.includes('unavailable') || lower.includes('offline') || lower.includes('network')) {
+    return {
+      kind: 'network',
+      message: 'Unable to reach Pharmacy records right now. Check your connection and try again.',
+    };
+  }
+  return {
+    kind: 'unknown',
+    message: 'Could not load Pharmacy workspace details right now. Please try again.',
+  };
+}
+
 export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
   const usesExternalAuth = options.authReady !== undefined || options.user !== undefined;
+  const isPreviewMode = Boolean(options.isPreviewMode);
   const enablePharmacySync = options.enablePharmacySync ?? true;
   const enablePublicListings = options.enablePublicListings ?? true;
 
@@ -77,10 +133,19 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
   const user = usesExternalAuth ? (options.user ?? null) : internalUser;
   const authReady = usesExternalAuth ? Boolean(options.authReady) : internalAuthReady;
 
-  const [demoState, setDemoState] = useState<WorkspaceState>(() => loadLocalDemoState());
+  const [initialDemoLoad] = useState(() => loadLocalDemoState(isPreviewMode));
+  const [demoState, setDemoState] = useState<WorkspaceState>(initialDemoLoad.state);
+  const [demoRecoveryNotice, setDemoRecoveryNotice] = useState<string | null>(
+    isPreviewMode ? (initialDemoLoad.notice ?? null) : null
+  );
+  const dismissDemoRecoveryNotice = useCallback(() => setDemoRecoveryNotice(null), []);
+  const [pharmacyRetryNonce, setPharmacyRetryNonce] = useState(0);
 
-  // Firestore-backed slices when signed in
+  // Firestore-backed slices strictly for authenticated live sessions (never mixed with demoState)
   const [cloudPharmacy, setCloudPharmacy] = useState<PharmacyProfile | null>(null);
+  const [pharmacyLoaded, setPharmacyLoaded] = useState(false);
+  const [pharmacyErrorKind, setPharmacyErrorKind] = useState<PharmacyErrorKind>('none');
+  const [pharmacyErrorMessage, setPharmacyErrorMessage] = useState<string | null>(null);
   const [cloudMedicines, setCloudMedicines] = useState<MedicineItem[]>([]);
   const [cloudBatches, setCloudBatches] = useState<MedicineBatch[]>([]);
   const [cloudLogs, setCloudLogs] = useState<StockLogEntry[]>([]);
@@ -101,10 +166,13 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
     });
   }, [usesExternalAuth]);
 
-  // Clear private cloud slices when signed out so stale data never persists across accounts.
+  // Clear private cloud slices when signed out or entering preview mode.
   useEffect(() => {
-    if (!authReady || user) return;
+    if (!authReady || (user && !isPreviewMode)) return;
     setCloudPharmacy(null);
+    setPharmacyLoaded(false);
+    setPharmacyErrorKind('none');
+    setPharmacyErrorMessage(null);
     setCloudMedicines([]);
     setCloudBatches([]);
     setCloudLogs([]);
@@ -114,18 +182,24 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
     setCloudPoolReqs([]);
     setCloudSuppliers([]);
     setCloudPools([]);
-  }, [authReady, user]);
+  }, [authReady, user, isPreviewMode]);
 
-  // Persist demo state cleanly in localStorage
+  // Persist demo state strictly in versioned localStorage only while in explicit preview mode,
+  // and keep multiple open preview tabs synchronized via the browser storage event.
   useEffect(() => {
-    if (!user) {
-      try {
-        localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(demoState));
-      } catch {
-        // ignore quota errors
-      }
-    }
-  }, [demoState, user]);
+    if (!isPreviewMode) return;
+    saveDemoEnvelope(PHARMACY_DEMO_STORAGE_KEY, PHARMACY_DEMO_SCHEMA_VERSION, demoState);
+  }, [demoState, isPreviewMode]);
+
+  useEffect(() => {
+    if (!isPreviewMode) return;
+    return subscribeDemoStorageEvent<WorkspaceState>(
+      PHARMACY_DEMO_STORAGE_KEY,
+      PHARMACY_DEMO_SCHEMA_VERSION,
+      isValidPharmacyDemoState,
+      (synced) => setDemoState(synced)
+    );
+  }, [isPreviewMode]);
 
   // Public availability subscription (readable without sign-in per firestore.rules)
   const [publicCloudLoaded, setPublicCloudLoaded] = useState(false);
@@ -147,127 +221,166 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
     return () => unsub();
   }, [enablePublicListings]);
 
-  // Seed & subscribe to Pharmacy private data strictly inside the Pharmacy workspace
+  // Subscribe read-only to the signed-in user's Pharmacy profile doc.
+  // NEVER auto-provisions or auto-seeds Pharmacy, staff, public listings, suppliers, or pools.
   useEffect(() => {
-    if (!enablePharmacySync || !authReady || !user) return;
+    if (!enablePharmacySync || isPreviewMode || !authReady || !user) return;
     const uid = user.uid;
-    let active = true;
+    setPharmacyLoaded(false);
+    setPharmacyErrorKind('none');
+    setPharmacyErrorMessage(null);
+
+    const unsub = onSnapshot(
+      doc(db, 'pharmacies', uid),
+      (snap) => {
+        if (snap.exists()) {
+          setCloudPharmacy({ id: snap.id, ...(snap.data() as Omit<PharmacyProfile, 'id'>) });
+        } else {
+          setCloudPharmacy(null);
+          setCloudMedicines([]);
+          setCloudBatches([]);
+          setCloudLogs([]);
+          setCloudInvoices([]);
+          setCloudRescues([]);
+          setCloudOrders([]);
+          setCloudPoolReqs([]);
+        }
+        setPharmacyLoaded(true);
+        setPharmacyErrorKind('none');
+        setPharmacyErrorMessage(null);
+      },
+      (err) => {
+        const classified = classifyPharmacyError(err);
+        setCloudPharmacy(null);
+        setPharmacyLoaded(true);
+        setPharmacyErrorKind(classified.kind);
+        setPharmacyErrorMessage(classified.message);
+        if (classified.kind !== 'permission_denied') {
+          console.error('Pharmacy profile load error:', err);
+        }
+      }
+    );
+
+    return () => unsub();
+  }, [enablePharmacySync, isPreviewMode, authReady, user, pharmacyRetryNonce]);
+
+  // Attach Pharmacy subcollection listeners ONLY when an authorised Pharmacy profile exists.
+  const cloudPharmacyId = cloudPharmacy?.id ?? null;
+  useEffect(() => {
+    if (!enablePharmacySync || isPreviewMode || !authReady || !user || !cloudPharmacyId) return;
+    const uid = user.uid;
     const unsubs: Array<() => void> = [];
 
-    const startSubscriptions = async () => {
-      try {
-        await ensurePharmacySeeded(user);
-      } catch (err) {
-        console.error('Seed check error:', err);
+    const formatFsStamp = (val: unknown, dateOnly = false): string | undefined => {
+      if (!val || typeof val !== 'object') return undefined;
+      const maybeTs = val as { toDate?: () => Date };
+      if (typeof maybeTs.toDate === 'function') {
+        const iso = maybeTs.toDate().toISOString();
+        return dateOnly ? iso.slice(0, 10) : iso.slice(0, 16).replace('T', ' ');
       }
-      if (!active) return;
+      return undefined;
+    };
 
+    const watchSub = <T extends { id: string }>(
+      sub: string,
+      setter: React.Dispatch<React.SetStateAction<T[]>>,
+      max = 150
+    ) => {
+      const path = `pharmacies/${uid}/${sub}`;
       unsubs.push(
         onSnapshot(
-          doc(db, 'pharmacies', uid),
-          (snap) => {
-            if (snap.exists()) {
-              setCloudPharmacy({ id: snap.id, ...(snap.data() as Omit<PharmacyProfile, 'id'>) });
-            }
-          },
-          (err) => handleFirestoreError(err, OperationType.GET, `pharmacies/${uid}`)
-        )
-      );
-
-      const formatFsStamp = (val: unknown, dateOnly = false): string | undefined => {
-        if (!val || typeof val !== 'object') return undefined;
-        const maybeTs = val as { toDate?: () => Date };
-        if (typeof maybeTs.toDate === 'function') {
-          const iso = maybeTs.toDate().toISOString();
-          return dateOnly ? iso.slice(0, 10) : iso.slice(0, 16).replace('T', ' ');
-        }
-        return undefined;
-      };
-
-      const watchSub = <T extends { id: string }>(
-        sub: string,
-        setter: React.Dispatch<React.SetStateAction<T[]>>,
-        max = 150
-      ) => {
-        const path = `pharmacies/${uid}/${sub}`;
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, path), where('ownerId', '==', uid), limit(max)),
-            (snap) =>
-              setter(
-                snap.docs.map((d) => {
-                  const raw = d.data() as Record<string, unknown>;
-                  const extra: Record<string, unknown> = {};
-                  if (sub === 'stockLogs' && !raw.timestampLabel) {
-                    extra.timestampLabel = formatFsStamp(raw.createdAt) || 'Just now';
-                  }
-                  if (sub === 'batches' && !raw.lastUpdated) {
-                    extra.lastUpdated = formatFsStamp(raw.updatedAt, true) || nowLabels().date;
-                  }
-                  if (sub === 'medicines' && !raw.updatedAtLabel) {
-                    extra.updatedAtLabel = formatFsStamp(raw.updatedAt, true);
-                  }
-                  return { id: d.id, ...(raw as Omit<T, 'id'>), ...extra } as T;
-                })
-              ),
-            (err) => handleFirestoreError(err, OperationType.LIST, path)
-          )
-        );
-      };
-
-      watchSub<MedicineItem>('medicines', setCloudMedicines);
-      watchSub<MedicineBatch>('batches', setCloudBatches);
-      watchSub<StockLogEntry>('stockLogs', setCloudLogs);
-      watchSub<WorkspaceState['invoices'][number]>('invoices', setCloudInvoices);
-      watchSub<RescueCase>('rescueCases', setCloudRescues);
-      watchSub<SupplierOrder>('supplierOrders', setCloudOrders);
-      watchSub<PoolRequest>('poolRequests', setCloudPoolReqs);
-
-      unsubs.push(
-        onSnapshot(
-          query(collection(db, 'suppliers'), where('isPublic', '==', true), limit(50)),
+          query(collection(db, path), where('ownerId', '==', uid), limit(max)),
           (snap) =>
-            setCloudSuppliers(
-              snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SupplierProfile, 'id'>) }))
+            setter(
+              snap.docs.map((d) => {
+                const raw = d.data() as Record<string, unknown>;
+                const extra: Record<string, unknown> = {};
+                if (sub === 'stockLogs' && !raw.timestampLabel) {
+                  extra.timestampLabel = formatFsStamp(raw.createdAt) || 'Just now';
+                }
+                if (sub === 'batches' && !raw.lastUpdated) {
+                  extra.lastUpdated = formatFsStamp(raw.updatedAt, true) || nowLabels().date;
+                }
+                if (sub === 'medicines' && !raw.updatedAtLabel) {
+                  extra.updatedAtLabel = formatFsStamp(raw.updatedAt, true);
+                }
+                return { id: d.id, ...(raw as Omit<T, 'id'>), ...extra } as T;
+              })
             ),
-          (err) => handleFirestoreError(err, OperationType.LIST, 'suppliers')
-        )
-      );
-      unsubs.push(
-        onSnapshot(
-          query(collection(db, 'procurementPools'), where('isPublic', '==', true), limit(40)),
-          (snap) =>
-            setCloudPools(
-              snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ProcurementPoolItem, 'id'>) }))
-            ),
-          (err) => handleFirestoreError(err, OperationType.LIST, 'procurementPools')
+          (err) => handleFirestoreError(err, OperationType.LIST, path)
         )
       );
     };
 
-    startSubscriptions();
+    watchSub<MedicineItem>('medicines', setCloudMedicines);
+    watchSub<MedicineBatch>('batches', setCloudBatches);
+    watchSub<StockLogEntry>('stockLogs', setCloudLogs);
+    watchSub<WorkspaceState['invoices'][number]>('invoices', setCloudInvoices);
+    watchSub<RescueCase>('rescueCases', setCloudRescues);
+    watchSub<SupplierOrder>('supplierOrders', setCloudOrders);
+    watchSub<PoolRequest>('poolRequests', setCloudPoolReqs);
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'suppliers'), where('isPublic', '==', true), limit(50)),
+        (snap) =>
+          setCloudSuppliers(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SupplierProfile, 'id'>) }))
+          ),
+        (err) => handleFirestoreError(err, OperationType.LIST, 'suppliers')
+      )
+    );
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'procurementPools'), where('isPublic', '==', true), limit(40)),
+        (snap) =>
+          setCloudPools(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ProcurementPoolItem, 'id'>) }))
+          ),
+        (err) => handleFirestoreError(err, OperationType.LIST, 'procurementPools')
+      )
+    );
 
     return () => {
-      active = false;
       unsubs.forEach((f) => f());
     };
-  }, [enablePharmacySync, authReady, user]);
+  }, [enablePharmacySync, isPreviewMode, authReady, user, cloudPharmacyId]);
 
-  const isCloud = Boolean(user);
-  const pharmacy = isCloud ? cloudPharmacy || demoState.pharmacy : demoState.pharmacy;
-  const medicines = isCloud ? cloudMedicines : demoState.medicines;
-  const batches = isCloud ? cloudBatches : demoState.batches;
-  const stockLogs = isCloud ? cloudLogs : demoState.stockLogs;
-  const invoices = isCloud ? cloudInvoices : demoState.invoices;
-  const rescueCases = isCloud ? cloudRescues : demoState.rescueCases;
-  const supplierOrders = isCloud ? cloudOrders : demoState.supplierOrders;
-  const poolRequests = isCloud ? cloudPoolReqs : demoState.poolRequests;
-  const suppliers = isCloud ? cloudSuppliers : demoState.suppliers;
-  const pools = isCloud ? cloudPools : demoState.pools;
-  const publicAvailability = isCloud ? cloudPublicAvail : demoState.publicAvailability;
+  const isCloud = !isPreviewMode && Boolean(user);
+  const hasPharmacy = isPreviewMode ? true : Boolean(cloudPharmacy);
+  // Strict isolation: never fall back to demoState for authenticated sessions or non-preview views.
+  const pharmacy: PharmacyProfile | null = isPreviewMode ? demoState.pharmacy : cloudPharmacy;
+  const medicines = isPreviewMode ? demoState.medicines : isCloud ? cloudMedicines : [];
+  const batches = isPreviewMode ? demoState.batches : isCloud ? cloudBatches : [];
+  const stockLogs = isPreviewMode ? demoState.stockLogs : isCloud ? cloudLogs : [];
+  const invoices = isPreviewMode ? demoState.invoices : isCloud ? cloudInvoices : [];
+  const rescueCases = isPreviewMode ? demoState.rescueCases : isCloud ? cloudRescues : [];
+  const supplierOrders = isPreviewMode ? demoState.supplierOrders : isCloud ? cloudOrders : [];
+  const poolRequests = isPreviewMode ? demoState.poolRequests : isCloud ? cloudPoolReqs : [];
+  const suppliers = isPreviewMode ? demoState.suppliers : isCloud ? cloudSuppliers : [];
+  const pools = isPreviewMode ? demoState.pools : isCloud ? cloudPools : [];
+  const publicAvailability = isPreviewMode
+    ? demoState.publicAvailability
+    : isCloud
+    ? cloudPublicAvail
+    : [];
   const verifiedPublicListings = cloudPublicAvail;
+  const demoPublicAvailability = demoState.publicAvailability;
 
-  const performerName = user?.displayName || 'Pharmacist';
+  const performerName = isPreviewMode
+    ? 'Demo Pharmacist'
+    : user?.displayName || 'Pharmacist';
+
+  const retryPharmacyLoad = useCallback(() => {
+    setPharmacyRetryNonce((n) => n + 1);
+  }, []);
+
+  const assertCloudPharmacyAuthorized = useCallback(() => {
+    if (!user || !cloudPharmacy) {
+      throw new Error('No authorised Pharmacy workspace is linked to this account.');
+    }
+    return user.uid;
+  }, [user, cloudPharmacy]);
 
   // Single-source-of-truth mutations (supports both Demo Store and Cloud Firestore!)
   const addNewStock = useCallback(
@@ -286,7 +399,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
       sourceLabel?: string;
     }) => {
       const { date, stamp } = nowLabels();
-      if (!user) {
+      if (isPreviewMode) {
         setDemoState((prev) => {
           const existing = prev.medicines.find(
             (m) => m.brandName.toLowerCase() === input.brandName.trim().toLowerCase()
@@ -394,8 +507,9 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
         return;
       }
 
-      // Cloud Firestore path
-      const uid = user.uid;
+      // Cloud Firestore path (only when explicitly authorised)
+      const uid = assertCloudPharmacyAuthorized();
+      const activePharmacy = cloudPharmacy!;
       const bw = writeBatch(db);
       const existing = cloudMedicines.find(
         (m) => m.brandName.toLowerCase() === input.brandName.trim().toLowerCase()
@@ -475,9 +589,9 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
         bw.set(pubRef, {
           pharmacyId: uid,
           ownerId: uid,
-          storeName: pharmacy.name,
-          locality: pharmacy.address.slice(0, 60),
-          city: pharmacy.city,
+          storeName: activePharmacy.name,
+          locality: activePharmacy.address.slice(0, 60),
+          city: activePharmacy.city,
           timings: '8:30 AM – 10:30 PM',
           brandName: input.brandName.trim(),
           composition: existing?.composition || input.composition || 'Standard formulation',
@@ -494,7 +608,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
 
       await bw.commit();
     },
-    [user, cloudMedicines, cloudPublicAvail, pharmacy, performerName]
+    [isPreviewMode, assertCloudPharmacyAuthorized, cloudMedicines, cloudPharmacy, cloudPublicAvail, performerName]
   );
 
   const approveInvoiceItems = useCallback(
@@ -523,7 +637,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
         });
       }
 
-      if (!user) {
+      if (isPreviewMode) {
         setDemoState((prev) => ({
           ...prev,
           invoices: [
@@ -544,7 +658,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
           ],
         }));
       } else {
-        const uid = user.uid;
+        const uid = assertCloudPharmacyAuthorized();
         const bw = writeBatch(db);
         bw.set(doc(collection(db, `pharmacies/${uid}/invoices`)), {
           pharmacyId: uid,
@@ -563,12 +677,12 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
         await bw.commit();
       }
     },
-    [addNewStock, user]
+    [addNewStock, isPreviewMode, assertCloudPharmacyAuthorized]
   );
 
   const approvePendingInvoice = useCallback(
     async (invoiceId: string) => {
-      if (!user) {
+      if (isPreviewMode) {
         setDemoState((prev) => ({
           ...prev,
           invoices: prev.invoices.map((i) =>
@@ -577,14 +691,15 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
         }));
         return;
       }
+      const uid = assertCloudPharmacyAuthorized();
       const bw = writeBatch(db);
-      bw.update(doc(db, `pharmacies/${user.uid}/invoices`, invoiceId), {
+      bw.update(doc(db, `pharmacies/${uid}/invoices`, invoiceId), {
         status: 'approved',
         updatedAt: serverTimestamp(),
       });
       await bw.commit();
     },
-    [user]
+    [isPreviewMode, assertCloudPharmacyAuthorized]
   );
 
   const updateBatchAndStock = useCallback(
@@ -604,7 +719,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
       if (!targetBatch) return;
       const deltaQty = input.newQuantity - targetBatch.quantity;
 
-      if (!user) {
+      if (isPreviewMode) {
         setDemoState((prev) => {
           const nextBatches = prev.batches.map((b) =>
             b.id === input.batchId
@@ -661,7 +776,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
         return;
       }
 
-      const uid = user.uid;
+      const uid = assertCloudPharmacyAuthorized();
       const bw = writeBatch(db);
       bw.update(doc(db, `pharmacies/${uid}/batches`, input.batchId), {
         quantity: Math.max(0, input.newQuantity),
@@ -707,7 +822,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
       });
       await bw.commit();
     },
-    [batches, cloudBatches, cloudPublicAvail, performerName, user]
+    [batches, cloudBatches, cloudPublicAvail, performerName, isPreviewMode, assertCloudPharmacyAuthorized]
   );
 
   const verifyAvailabilityToday = useCallback(
@@ -715,7 +830,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
       const { stamp } = nowLabels();
       const target = medicines.find((m) => m.id === medicineId);
       if (!target) return;
-      if (!user) {
+      if (isPreviewMode) {
         setDemoState((prev) => ({
           ...prev,
           medicines: prev.medicines.map((m) =>
@@ -729,7 +844,8 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
         }));
         return;
       }
-      const uid = user.uid;
+      const uid = assertCloudPharmacyAuthorized();
+      const activePharmacy = cloudPharmacy!;
       const bw = writeBatch(db);
       bw.update(doc(db, `pharmacies/${uid}/medicines`, medicineId), {
         lastVerifiedAt: stamp,
@@ -750,9 +866,9 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
         bw.set(pubRef, {
           pharmacyId: uid,
           ownerId: uid,
-          storeName: pharmacy.name,
-          locality: pharmacy.address.slice(0, 60),
-          city: pharmacy.city,
+          storeName: activePharmacy.name,
+          locality: activePharmacy.address.slice(0, 60),
+          city: activePharmacy.city,
           timings: '8:30 AM – 10:30 PM',
           brandName: target.brandName,
           composition: target.composition,
@@ -768,13 +884,13 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
       }
       await bw.commit();
     },
-    [cloudPublicAvail, medicines, pharmacy, user]
+    [cloudPharmacy, cloudPublicAvail, medicines, isPreviewMode, assertCloudPharmacyAuthorized]
   );
 
   const recordRescue = useCallback(
     async (batch: MedicineBatch, actionType: RescueCase['actionType'], recoveredAmount: number) => {
       const { date } = nowLabels();
-      if (!user) {
+      if (isPreviewMode) {
         setDemoState((prev) => ({
           ...prev,
           batches: prev.batches.map((b) =>
@@ -802,7 +918,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
         }));
         return;
       }
-      const uid = user.uid;
+      const uid = assertCloudPharmacyAuthorized();
       const bw = writeBatch(db);
       bw.update(doc(db, `pharmacies/${uid}/batches`, batch.id), {
         status: 'rescued',
@@ -827,13 +943,13 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
       });
       await bw.commit();
     },
-    [user]
+    [isPreviewMode, assertCloudPharmacyAuthorized]
   );
 
   const placeSupplierOrder = useCallback(
     async (supplier: SupplierProfile, itemsSummary: string, totalAmount: number) => {
       const { date } = nowLabels();
-      if (!user) {
+      if (isPreviewMode) {
         setDemoState((prev) => ({
           ...prev,
           supplierOrders: [
@@ -854,7 +970,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
         }));
         return;
       }
-      const uid = user.uid;
+      const uid = assertCloudPharmacyAuthorized();
       const bw = writeBatch(db);
       bw.set(doc(collection(db, `pharmacies/${uid}/supplierOrders`)), {
         pharmacyId: uid,
@@ -870,12 +986,12 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
       });
       await bw.commit();
     },
-    [user]
+    [isPreviewMode, assertCloudPharmacyAuthorized]
   );
 
   const confirmOrderDelivery = useCallback(
     async (order: SupplierOrder, onTimeAndAccurate: boolean, note?: string) => {
-      if (!user) {
+      if (isPreviewMode) {
         setDemoState((prev) => ({
           ...prev,
           supplierOrders: prev.supplierOrders.map((o) =>
@@ -901,7 +1017,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
         }));
         return;
       }
-      const uid = user.uid;
+      const uid = assertCloudPharmacyAuthorized();
       const bw = writeBatch(db);
       bw.update(doc(db, `pharmacies/${uid}/supplierOrders`, order.id), {
         status: onTimeAndAccurate ? 'delivered' : 'disputed',
@@ -910,7 +1026,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
       });
       await bw.commit();
     },
-    [user]
+    [isPreviewMode, assertCloudPharmacyAuthorized]
   );
 
   const joinPoolRequirement = useCallback(
@@ -918,7 +1034,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
       const targetPool = pools.find((p) => p.id === poolId);
       if (!targetPool) return;
 
-      if (!user) {
+      if (isPreviewMode) {
         setDemoState((prev) => {
           const nextCount = targetPool.participatingCount + 1;
           const unlocked = nextCount >= targetPool.thresholdCount;
@@ -953,7 +1069,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
         return;
       }
 
-      const uid = user.uid;
+      const uid = assertCloudPharmacyAuthorized();
       const nextCount = targetPool.participatingCount + 1;
       const unlocked = nextCount >= targetPool.thresholdCount;
       const bw = writeBatch(db);
@@ -977,7 +1093,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
       });
       await bw.commit();
     },
-    [pools, user]
+    [pools, isPreviewMode, assertCloudPharmacyAuthorized]
   );
 
   const approvePoolRfq = useCallback(
@@ -985,7 +1101,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
       const targetPool = pools.find((p) => p.id === poolId);
       if (!targetPool) return;
 
-      if (!user) {
+      if (isPreviewMode) {
         setDemoState((prev) => ({
           ...prev,
           pools: prev.pools.map((p) =>
@@ -1006,6 +1122,8 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
         }));
         return;
       }
+      const uid = assertCloudPharmacyAuthorized();
+      void uid;
       const bw = writeBatch(db);
       bw.update(doc(db, 'procurementPools', poolId), {
         status: 'quotes_ready',
@@ -1019,38 +1137,46 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
       });
       await bw.commit();
     },
-    [pools, user]
+    [pools, isPreviewMode, assertCloudPharmacyAuthorized]
   );
 
   const updatePharmacyProfile = useCallback(
     async (patch: Partial<PharmacyProfile>) => {
-      if (!user) {
+      if (isPreviewMode) {
         setDemoState((prev) => ({
           ...prev,
           pharmacy: { ...prev.pharmacy, ...patch },
         }));
         return;
       }
+      const uid = assertCloudPharmacyAuthorized();
       const bw = writeBatch(db);
-      bw.update(doc(db, 'pharmacies', user.uid), {
+      bw.update(doc(db, 'pharmacies', uid), {
         ...patch,
         updatedAt: serverTimestamp(),
       });
       await bw.commit();
     },
-    [user]
+    [isPreviewMode, assertCloudPharmacyAuthorized]
   );
 
   const resetDemoData = useCallback(() => {
     const fresh = createInitialDemoState();
     setDemoState(fresh);
-    localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(fresh));
+    setDemoRecoveryNotice(null);
+    saveDemoEnvelope(PHARMACY_DEMO_STORAGE_KEY, PHARMACY_DEMO_SCHEMA_VERSION, fresh);
   }, []);
 
   return {
     user,
     authReady,
     isCloud,
+    isPreviewMode,
+    hasPharmacy,
+    pharmacyLoaded,
+    pharmacyErrorKind,
+    pharmacyErrorMessage,
+    retryPharmacyLoad,
     pharmacy,
     medicines,
     batches,
@@ -1063,6 +1189,9 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
     pools,
     publicAvailability,
     verifiedPublicListings,
+    demoPublicAvailability,
+    demoRecoveryNotice,
+    dismissDemoRecoveryNotice,
     publicCloudLoaded,
     addNewStock,
     approveInvoiceItems,
