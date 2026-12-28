@@ -1,4 +1,4 @@
-import { lookupCatalogueByBarcode } from './catalogue';
+import { lookupCatalogueByBarcode } from './catalogue.js';
 import type { CatalogueMedicine } from '../types/fairmeds';
 
 export type BarcodeFormatKind = 'EAN-13' | 'EAN-8' | 'UPC-A' | 'CODE-128' | 'UNKNOWN';

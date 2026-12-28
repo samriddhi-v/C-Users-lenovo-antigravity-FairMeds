@@ -2,8 +2,8 @@ import {
   CATALOGUE_FORMULATION_META,
   CENTRAL_MEDICINE_CATALOGUE,
   type ReleaseProfile,
-} from './catalogue';
-import { lookupAndValidateCatalogueBarcode } from './barcode';
+} from './catalogue.js';
+import { lookupAndValidateCatalogueBarcode } from './barcode.js';
 import type { CatalogueMedicine, MedicineBatch } from '../types/fairmeds';
 import type {
   BatchConflictInfo,

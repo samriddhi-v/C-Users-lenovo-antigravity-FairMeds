@@ -1,11 +1,11 @@
-import { CENTRAL_MEDICINE_CATALOGUE, lookupCatalogueByBarcode } from './catalogue';
+import { CENTRAL_MEDICINE_CATALOGUE, lookupCatalogueByBarcode } from './catalogue.js';
 import {
   DEMO_PHARMACIES,
   DEMO_PHARMACY_STAFF,
   DEMO_SUPPLIERS,
   getDemoPharmacyById,
-} from './demoEcosystem';
-import { calculateSellableStockQty } from './pharmacyMetrics';
+} from './demoEcosystem.js';
+import { calculateSellableStockQty } from './pharmacyMetrics.js';
 import type {
   CatalogueMedicine,
   InvoiceRecord,
