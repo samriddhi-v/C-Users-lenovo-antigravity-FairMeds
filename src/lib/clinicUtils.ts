@@ -105,6 +105,34 @@ export function classifyBatchExpiry(
   return 'safe';
 }
 
+/**
+ * Strict allow-list of Clinic batch statuses eligible to count as available dispensary stock.
+ * Excludes expired, quarantined, depleted, returned, and any future non-available statuses
+ * without altering the existing Firestore schema.
+ */
+const CLINIC_AVAILABLE_BATCH_STATUSES = new Set<string>(['active', 'near_expiry']);
+
+export function isClinicBatchAvailable(
+  batch: Pick<ClinicBatch, 'expiryDate' | 'quantity' | 'status'>,
+  now: Date = new Date()
+): boolean {
+  if (batch.quantity <= 0) return false;
+  if (!CLINIC_AVAILABLE_BATCH_STATUSES.has(batch.status)) return false;
+  // Mirrors classifyBatchExpiry(): days < 0 is expired and must not count as available stock.
+  return daysUntilDate(batch.expiryDate, now) >= 0;
+}
+
+export function calculateClinicAvailableQty(
+  batches: readonly Pick<ClinicBatch, 'medicineId' | 'expiryDate' | 'quantity' | 'status'>[],
+  medicineId?: string,
+  now: Date = new Date()
+): number {
+  return batches.reduce((sum, batch) => {
+    if (medicineId !== undefined && batch.medicineId !== medicineId) return sum;
+    return isClinicBatchAvailable(batch, now) ? sum + batch.quantity : sum;
+  }, 0);
+}
+
 export function isMedicineOutOfStock(med: Pick<ClinicMedicine, 'currentQty'>): boolean {
   return med.currentQty <= 0;
 }

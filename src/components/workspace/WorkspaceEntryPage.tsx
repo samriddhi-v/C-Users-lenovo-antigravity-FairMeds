@@ -129,7 +129,7 @@ export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
           className="h-[108px] xl:h-[124px] w-auto mx-auto"
         />
       ),
-      artWrapClass: 'bg-[radial-gradient(ellipse_at_50%_12%,rgba(167,181,160,0.28),rgba(227,191,114,0.14)_80%)] border border-[var(--fm-sage)]/35',
+      artWrapClass: 'bg-[radial-gradient(ellipse_at_50%_12%,var(--fm-cyan-bg),var(--fm-sage-wash)_80%)] border border-[var(--fm-border-strong)]',
       surfaceClass:
         'bg-[linear-gradient(155deg,var(--fm-sage-wash)_0%,var(--fm-surface)_52%,var(--fm-honey-wash)_100%)] text-[var(--fm-text)] border-[var(--fm-sage)]',
       metaClass: 'text-[var(--fm-accent)]',
@@ -261,6 +261,7 @@ export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
   return (
     <div
       id="top"
+      lang={hi ? 'hi' : 'en'}
       className={`min-h-screen bg-[var(--fm-bg)] text-[var(--fm-text)] overflow-x-clip flex flex-col ${
         reduceMotion ? 'motion-reduce' : ''
       }`}
@@ -273,30 +274,30 @@ export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
             className="fm-focus inline-flex items-center gap-2 min-w-0 shrink-0 whitespace-nowrap"
           >
             <FairMedsLogoMark className="w-7 h-7 shrink-0" />
-            <span className="font-display text-lg font-bold tracking-tight text-[var(--fm-heading)]">
+            <span className="fm-wordmark-sm text-[1.1875rem] text-[var(--fm-heading)]">
               FairMeds
             </span>
           </a>
 
           <nav
             aria-label={hi ? 'पृष्ठ अनुभाग' : 'Page sections'}
-            className="hidden md:flex items-center gap-6 text-sm font-medium text-[var(--fm-muted)]"
+            className="hidden md:flex items-center gap-6 text-sm font-medium text-[#E0EFF2]"
           >
             <a
               href="#why"
-              className="fm-focus hover:text-[var(--fm-accent)] transition-colors whitespace-nowrap shrink-0"
+              className="fm-focus hover:text-[#A3E4E8] transition-colors whitespace-nowrap shrink-0"
             >
               {hi ? 'क्यों FairMeds' : 'Why FairMeds'}
             </a>
             <a
               href="#features"
-              className="fm-focus hover:text-[var(--fm-accent)] transition-colors whitespace-nowrap shrink-0"
+              className="fm-focus hover:text-[#A3E4E8] transition-colors whitespace-nowrap shrink-0"
             >
               {hi ? 'सुविधाएँ' : 'Features'}
             </a>
             <a
               href="#trust"
-              className="fm-focus hover:text-[var(--fm-accent)] transition-colors whitespace-nowrap shrink-0"
+              className="fm-focus hover:text-[#A3E4E8] transition-colors whitespace-nowrap shrink-0"
             >
               {hi ? 'विश्वास' : 'Trust'}
             </a>
@@ -360,15 +361,83 @@ export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
             />
           </svg>
 
-          <div className="relative max-w-[1200px] mx-auto px-4 sm:px-6 pt-5 sm:pt-6 pb-9 sm:pb-10 lg:min-h-[calc(100svh-57px)] flex flex-col justify-center">
+          {/* Subtle non-interactive doodles in unused whitespace flanking the heading */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 92 74"
+            fill="none"
+            className="pointer-events-none select-none hidden md:block absolute left-[6%] lg:left-[10%] xl:left-[15%] top-[62px] lg:top-[76px] w-[84px] lg:w-[92px] h-[68px] lg:h-[74px] text-[var(--fm-accent)] opacity-45"
+          >
+            {/* Delicate tilted capsule */}
+            <g transform="translate(16, 24) rotate(-28)">
+              <rect x="0" y="0" width="26" height="12" rx="6" stroke="currentColor" strokeWidth="1.25" />
+              <line x1="13" y1="0.5" x2="13" y2="11.5" stroke="currentColor" strokeWidth="1.25" />
+              <path d="M5 4 H9" stroke="var(--fm-brass)" strokeWidth="1.15" strokeLinecap="round" />
+            </g>
+            {/* Tiny botanical sprig */}
+            <path d="M55 54 C59 42, 65 32, 74 23" stroke="var(--fm-sage)" strokeWidth="1.2" strokeLinecap="round" />
+            <path d="M63 41 C56 39, 55 33, 62 32 C65 34, 65 38, 63 41 Z" stroke="var(--fm-sage)" strokeWidth="1.1" fill="var(--fm-sage)" fillOpacity="0.16" />
+            <path d="M67 34 C73 32, 75 27, 70 24 C67 27, 66 31, 67 34 Z" stroke="var(--fm-sage)" strokeWidth="1.1" fill="var(--fm-sage)" fillOpacity="0.16" />
+            {/* Delicate sparkles */}
+            <path d="M44 13 L45.3 16.7 L49 18 L45.3 19.3 L44 23 L42.7 19.3 L39 18 L42.7 16.7 Z" fill="var(--fm-brass)" fillOpacity="0.78" />
+            <circle cx="14" cy="54" r="1.4" fill="var(--fm-brass)" fillOpacity="0.6" />
+          </svg>
+
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 96 76"
+            fill="none"
+            className="pointer-events-none select-none hidden md:block absolute right-[6%] lg:right-[10%] xl:right-[15%] top-[60px] lg:top-[72px] w-[88px] lg:w-[96px] h-[70px] lg:h-[76px] text-[var(--fm-accent)] opacity-45"
+          >
+            {/* Delicate firefly flight curl */}
+            <path d="M12 54 C26 51, 35 37, 49 35 C59 33, 65 27, 69 21" stroke="var(--fm-brass)" strokeWidth="1.15" strokeDasharray="2.5 3.5" strokeLinecap="round" />
+            {/* Tiny Mitra firefly with subtle warm glowing lantern */}
+            <g transform="translate(65, 10)">
+              <circle cx="7" cy="14" r="9" fill="var(--fm-brass)" fillOpacity="0.16" />
+              <ellipse cx="7" cy="10" rx="3.2" ry="4.6" stroke="currentColor" strokeWidth="1.1" fill="var(--fm-brass)" fillOpacity="0.24" />
+              <path d="M4 9 C0 4.5, -1 1.5, 3 3.5" stroke="currentColor" strokeWidth="1.05" strokeLinecap="round" />
+              <path d="M10 9 C14 4.5, 15 1.5, 11 3.5" stroke="currentColor" strokeWidth="1.05" strokeLinecap="round" />
+              <circle cx="7" cy="13.5" r="2" fill="var(--fm-brass)" fillOpacity="0.88" />
+            </g>
+            {/* Tiny apothecary sparkles */}
+            <path d="M26 20 L27.1 22.9 L30 24 L27.1 25.1 L26 28 L24.9 25.1 L22 24 L24.9 22.9 Z" fill="var(--fm-brass)" fillOpacity="0.72" />
+            <circle cx="42" cy="52" r="1.4" fill="var(--fm-sage)" fillOpacity="0.78" />
+            <circle cx="52" cy="18" r="1.2" fill="var(--fm-terracotta)" fillOpacity="0.62" />
+          </svg>
+
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 56 40"
+            fill="none"
+            className="pointer-events-none select-none hidden lg:block absolute left-5 bottom-3 w-14 h-10 text-[var(--fm-sage)] opacity-30"
+          >
+            <path d="M12 30 C16 20, 22 14, 30 9" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+            <path d="M20 19 C13 17, 13 11, 20 12 C22 14, 22 17, 20 19 Z" stroke="currentColor" strokeWidth="1.1" fill="currentColor" fillOpacity="0.14" />
+            <path d="M25 14 C31 13, 33 8, 28 6 C25 8, 24 11, 25 14 Z" stroke="currentColor" strokeWidth="1.1" fill="currentColor" fillOpacity="0.14" />
+            <circle cx="40" cy="24" r="1.4" fill="var(--fm-brass)" fillOpacity="0.75" />
+          </svg>
+
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 56 40"
+            fill="none"
+            className="pointer-events-none select-none hidden lg:block absolute right-5 bottom-3 w-14 h-10 text-[var(--fm-accent)] opacity-30"
+          >
+            {/* Delicate rounded medical plus */}
+            <path d="M32 14 V26 M26 20 H38" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+            <circle cx="32" cy="20" r="9.5" stroke="currentColor" strokeWidth="1.1" strokeDasharray="3 2.5" />
+            <path d="M14 23 L14.9 25.1 L17 26 L14.9 26.9 L14 29 L13.1 26.9 L11 26 L13.1 25.1 Z" fill="var(--fm-brass)" fillOpacity="0.75" />
+          </svg>
+
+          <div className="relative max-w-[1200px] mx-auto px-4 sm:px-6 pt-6 sm:pt-7 pb-10 sm:pb-11 lg:min-h-[calc(100svh-57px)] flex flex-col justify-center">
             <div className="fm-enter text-center flex flex-col items-center">
-              <h1 className="font-display text-[clamp(2.35rem,4.5vw,3.45rem)] font-semibold text-[var(--fm-heading)] leading-[1.03] tracking-[-0.025em]">
+              <h1 className="fm-wordmark text-[70px] font-bold text-[var(--fm-heading)]">
                 FairMeds
               </h1>
 
               {/* Delicate warm-brass apothecary divider */}
-              <div className="mt-2 flex items-center gap-2.5" aria-hidden="true">
-                <span className="h-px w-10 bg-[var(--fm-honey)]/75" />
+              <div className="mt-3 mb-2.5 flex items-center gap-3" aria-hidden="true">
+                <span className="h-px w-12 bg-[var(--fm-honey)]/75" />
                 <svg viewBox="0 0 18 14" fill="none" className="w-4 h-3.5 text-[var(--fm-honey)]">
                   <path
                     d="M9 1 C5.5 4.2, 5.5 9.2, 9 12.5 C12.5 9.2, 12.5 4.2, 9 1 Z"
@@ -386,22 +455,22 @@ export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
                     fillOpacity="0.6"
                   />
                 </svg>
-                <span className="h-px w-10 bg-[var(--fm-honey)]/75" />
+                <span className="h-px w-12 bg-[var(--fm-honey)]/75" />
               </div>
 
-              <p className="font-display text-[clamp(1.05rem,1.75vw,1.3rem)] font-medium text-[var(--fm-text)] mt-1.5 leading-snug">
+              <p className="fm-editorial-heading text-[clamp(1.08rem,1.7vw,1.32rem)] font-medium text-[var(--fm-text-soft)] leading-[1.35] max-w-[42ch]">
                 {hi
                   ? 'एक प्लेटफ़ॉर्म। तीन जुड़े हुए अनुभव।'
                   : 'One platform. Three connected experiences.'}
               </p>
-              <p className="mt-1 text-sm text-[var(--fm-muted)] max-w-[52ch]">
+              <p className="mt-1.5 text-[0.9375rem] text-[var(--fm-muted)] leading-[1.55] max-w-[46ch] text-balance">
                 {hi
                   ? 'दवा की पहुँच को सरल, स्मार्ट और निष्पक्ष बनाना।'
                   : 'Making medicine access simpler, smarter and fairer.'}
               </p>
             </div>
 
-            <div className="mt-6 sm:mt-7 grid gap-4 sm:gap-5 lg:grid-cols-3 items-stretch">
+            <div className="mt-7 sm:mt-8 grid gap-4 sm:gap-5 lg:grid-cols-3 items-stretch">
               {domains.map((domain, index) => {
                 const Icon = domain.icon;
                 return (
@@ -414,27 +483,27 @@ export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
                       {domain.art}
                     </div>
 
-                    <div className="mt-3.5 flex items-center justify-between gap-2">
+                    <div className="mt-4 flex items-center justify-between gap-2">
                       <h2
-                        className={`font-display text-xl sm:text-2xl font-semibold leading-tight ${domain.titleClass}`}
+                        className={`fm-editorial-heading text-[1.375rem] sm:text-[1.55rem] font-semibold leading-[1.15] ${domain.titleClass}`}
                       >
                         {domain.title}
                       </h2>
                       <Icon className={`w-4 h-4 shrink-0 ${domain.metaClass}`} aria-hidden="true" />
                     </div>
 
-                    <p className={`text-xs font-medium mt-0.5 ${domain.metaClass}`}>
+                    <p className={`text-xs font-semibold tracking-[0.015em] mt-1 ${domain.metaClass}`}>
                       {domain.audience}
                     </p>
 
-                    <p className={`mt-2 text-sm leading-snug flex-1 ${domain.bodyClass}`}>
+                    <p className={`mt-2.5 text-sm leading-[1.52] flex-1 ${domain.bodyClass}`}>
                       {domain.description}
                     </p>
 
                     <button
                       type="button"
                       onClick={domain.onClick}
-                      className={`fm-focus mt-4 min-h-[44px] w-full rounded-xl px-4 py-2 text-sm font-semibold inline-flex items-center justify-between gap-3 transition-colors whitespace-nowrap ${domain.buttonClass}`}
+                      className={`fm-focus mt-4 min-h-[44px] w-full rounded-xl px-4 py-2 text-sm font-semibold tracking-[0.005em] inline-flex items-center justify-between gap-3 transition-colors whitespace-nowrap ${domain.buttonClass}`}
                     >
                       <span>{domain.action}</span>
                       <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -443,7 +512,7 @@ export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
                       <button
                         type="button"
                         onClick={domain.onPreview}
-                        className={`fm-focus mt-2 text-xs font-medium underline underline-offset-4 opacity-80 hover:opacity-100 self-center transition-opacity ${domain.metaClass}`}
+                        className={`fm-focus mt-2.5 text-xs font-medium underline underline-offset-4 opacity-85 hover:opacity-100 self-center transition-opacity ${domain.metaClass}`}
                       >
                         {domain.previewLabel}
                       </button>
@@ -469,6 +538,17 @@ export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
                 'radial-gradient(circle, var(--fm-honey-wash) 0%, transparent 70%)',
             }}
           />
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 68 44"
+            fill="none"
+            className="pointer-events-none select-none hidden md:block absolute bottom-3 right-7 w-16 h-11 text-[var(--fm-sage)] opacity-30"
+          >
+            <path d="M16 34 C24 26, 36 20, 50 14" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+            <path d="M30 25 C25 19, 28 14, 34 17 C34 21, 33 23, 30 25 Z" stroke="currentColor" strokeWidth="1.1" fill="currentColor" fillOpacity="0.14" />
+            <path d="M40 20 C44 25, 49 24, 48 18 C45 17, 42 18, 40 20 Z" stroke="currentColor" strokeWidth="1.1" fill="currentColor" fillOpacity="0.14" />
+            <path d="M56 10 L56.8 12.2 L59 13 L56.8 13.8 L56 16 L55.2 13.8 L53 13 L55.2 12.2 Z" fill="var(--fm-brass)" fillOpacity="0.7" />
+          </svg>
           <div className="relative max-w-[1200px] mx-auto px-4 sm:px-6 grid lg:grid-cols-12 gap-6 lg:gap-10 items-center">
             <div className="lg:col-span-4 flex items-center gap-3.5">
               <div className="rounded-2xl bg-[#FAF2E0] border border-[#D0B17B]/50 p-1.5 shrink-0">
@@ -476,14 +556,14 @@ export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
               </div>
               <div>
                 <span className="block h-0.5 w-8 rounded-full bg-[var(--fm-honey)] mb-2" aria-hidden="true" />
-                <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--fm-heading)] leading-tight">
+                <h2 className="fm-editorial-heading text-2xl sm:text-[1.95rem] font-semibold text-[var(--fm-heading)] leading-[1.15]">
                   {hi ? 'FairMeds क्यों?' : 'Why FairMeds?'}
                 </h2>
               </div>
             </div>
 
             <div className="lg:col-span-8">
-              <p className="text-base sm:text-lg text-[var(--fm-text)] leading-[1.65] max-w-[60ch]">
+              <p className="text-base sm:text-[1.0625rem] text-[var(--fm-text-soft)] leading-[1.7] max-w-[60ch]">
                 {hi
                   ? 'दवा की जानकारी हाथ से लिखे रजिस्टर, छूटी हुई एक्सपायरी और अंदाज़ों में नहीं खोनी चाहिए। FairMeds फार्मेसियों, मरीज़ों और क्लिनिकों को साझा व सत्यापित रिकॉर्ड पर जोड़ता है—ताकि सही स्टॉक बर्बाद न हो, छोटी दुकानें पीछे न छूटें और मरीज़ों को पुरानी सूचियों के पीछे न भागना पड़े।'
                   : 'Medicine shouldn’t get lost between handwritten registers, missed expiry dates and guesswork. FairMeds brings pharmacies, patients and clinics onto shared, verified records—so good stock isn’t wasted, smaller shops aren’t overlooked, and patients find what they need without chasing outdated listings.'}
@@ -505,10 +585,23 @@ export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
             <div className="flex items-end justify-between gap-4">
               <div>
                 <span className="block h-0.5 w-8 rounded-full bg-[var(--fm-terracotta)]/75 mb-2" aria-hidden="true" />
-                <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--fm-heading)] leading-tight">
+                <h2 className="fm-editorial-heading text-2xl sm:text-[1.95rem] font-semibold text-[var(--fm-heading)] leading-[1.15]">
                   {hi ? 'FairMeds को क्या अलग बनाता है?' : 'What makes FairMeds different?'}
                 </h2>
               </div>
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 64 38"
+                fill="none"
+                className="pointer-events-none select-none hidden md:block shrink-0 w-16 h-10 text-[var(--fm-accent)] opacity-30"
+              >
+                <g transform="translate(22, 16) rotate(-18)">
+                  <rect x="0" y="0" width="22" height="10" rx="5" stroke="currentColor" strokeWidth="1.2" />
+                  <line x1="11" y1="0.5" x2="11" y2="9.5" stroke="currentColor" strokeWidth="1.2" />
+                </g>
+                <path d="M12 12 L13 14.5 L15.5 15.5 L13 16.5 L12 19 L11 16.5 L8.5 15.5 L11 14.5 Z" fill="var(--fm-brass)" fillOpacity="0.72" />
+                <circle cx="52" cy="11" r="1.4" fill="var(--fm-terracotta)" fillOpacity="0.6" />
+              </svg>
             </div>
 
             <div className="space-y-4">
@@ -522,12 +615,12 @@ export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
                     <div className={`rounded-2xl border px-1.5 py-1 shrink-0 ${feat.plateClass}`}>
                       <FeatureMotifGraphic kind={feat.kind} />
                     </div>
-                    <div className="space-y-1 min-w-0">
+                    <div className="space-y-1.5 min-w-0">
                       <span className={`block h-0.5 w-6 rounded-full ${feat.accentLine}`} aria-hidden="true" />
-                      <h3 className={`font-display text-xl font-semibold leading-tight pt-0.5 ${feat.titleClass}`}>
+                      <h3 className={`fm-editorial-heading text-[1.3rem] font-semibold leading-[1.2] pt-0.5 ${feat.titleClass}`}>
                         {feat.name}
                       </h3>
-                      <p className={`text-sm leading-snug max-w-[44ch] ${feat.descClass}`}>
+                      <p className={`text-sm leading-[1.52] max-w-[44ch] ${feat.descClass}`}>
                         {feat.desc}
                       </p>
                     </div>
@@ -545,12 +638,12 @@ export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
                     <div className={`rounded-2xl border px-1.5 py-1 shrink-0 ${feat.plateClass}`}>
                       <FeatureMotifGraphic kind={feat.kind} />
                     </div>
-                    <div className="space-y-1 min-w-0">
+                    <div className="space-y-1.5 min-w-0">
                       <span className={`block h-0.5 w-6 rounded-full ${feat.accentLine}`} aria-hidden="true" />
-                      <h3 className={`font-display text-lg font-semibold leading-tight pt-0.5 ${feat.titleClass}`}>
+                      <h3 className={`fm-editorial-heading text-[1.15rem] font-semibold leading-[1.2] pt-0.5 ${feat.titleClass}`}>
                         {feat.name}
                       </h3>
-                      <p className={`text-sm leading-snug ${feat.descClass}`}>
+                      <p className={`text-sm leading-[1.5] ${feat.descClass}`}>
                         {feat.desc}
                       </p>
                     </div>
@@ -576,10 +669,10 @@ export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
                 <MitraCharacter expression="idle" size="md" reduceMotion={reduceMotion} />
               </div>
               <div>
-                <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--fm-hero-fg)] leading-tight">
+                <h2 className="fm-editorial-heading text-2xl sm:text-[1.95rem] font-semibold text-[var(--fm-hero-fg)] leading-[1.15]">
                   {hi ? 'विश्वास पर निर्मित।' : 'Built on trust.'}
                 </h2>
-                <p className="text-xs text-[#F5DFB0] mt-0.5">
+                <p className="text-xs font-medium tracking-[0.02em] text-[#F5DFB0] mt-1">
                   {hi ? 'मित्र · FairMeds साथी' : 'Mitra · FairMeds guide'}
                 </p>
               </div>
@@ -595,10 +688,10 @@ export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
                     <Check className="w-3.5 h-3.5 text-[#F5DFB0]" />
                   </span>
                   <div className="space-y-0.5 min-w-0">
-                    <h3 className="text-sm font-semibold text-[var(--fm-hero-fg)]">
+                    <h3 className="text-sm font-semibold text-[var(--fm-hero-fg)] tracking-[-0.005em]">
                       {pt.title}
                     </h3>
-                    <p className="text-xs sm:text-sm text-[var(--fm-hero-muted)] leading-snug">
+                    <p className="text-xs sm:text-sm text-[var(--fm-hero-muted)] leading-[1.5]">
                       {pt.desc}
                     </p>
                   </div>
@@ -617,7 +710,7 @@ export const WorkspaceEntryPage: React.FC<WorkspaceEntryPageProps> = ({
         <div className="max-w-[1200px] mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <FairMedsLogoMark className="w-5 h-5 shrink-0" />
-            <span className="font-semibold text-[var(--fm-heading)]">FairMeds</span>
+            <span className="fm-wordmark-sm text-sm text-[var(--fm-heading)]">FairMeds</span>
             <span aria-hidden="true">·</span>
             <span>
               {hi

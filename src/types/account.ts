@@ -3,7 +3,7 @@ import type { Language, WorkspaceSection } from './fairmeds';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 
-export type FontScale = 'smaller' | 'default' | 'larger';
+export type FontScale = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 
 export type AccountModalSection =
   | 'registration'
@@ -14,12 +14,10 @@ export type AccountModalSection =
   | 'help';
 
 export type SettingsCategory =
-  | 'pharmacy'
-  | 'staff'
-  | 'notifications'
-  | 'accessibility'
-  | 'security'
-  | 'help';
+  | 'general'
+  | 'alerts'
+  | 'appearance'
+  | 'language';
 
 export type StaffRoleId =
   | 'owner'

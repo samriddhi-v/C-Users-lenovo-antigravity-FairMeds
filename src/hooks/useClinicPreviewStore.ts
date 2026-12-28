@@ -13,6 +13,8 @@ import {
   saveDemoEnvelope,
   subscribeDemoStorageEvent,
 } from '../lib/demoPersistence';
+import { calculateClinicAvailableQty } from '../lib/clinicUtils';
+import { DEMO_CLINIC_STAFF, DEMO_ECOSYSTEM_ID } from '../lib/demoEcosystem';
 import { addDaysIso } from '../lib/demoStore';
 import type {
   ClinicBatch,
@@ -66,6 +68,7 @@ export function useClinicPreviewStore(enabled = true): UseClinicPreviewStoreResu
     loadDemoEnvelope<DemoClinicState>({
       key: CLINIC_DEMO_STORAGE_KEY,
       schemaVersion: CLINIC_DEMO_SCHEMA_VERSION,
+      ecosystemId: DEMO_ECOSYSTEM_ID,
       createDefault: createInitialDemoClinicState,
       validate: isValidClinicDemoState,
       workspaceLabel: 'Clinic',
@@ -80,7 +83,12 @@ export function useClinicPreviewStore(enabled = true): UseClinicPreviewStoreResu
 
   useEffect(() => {
     if (!enabled) return;
-    saveDemoEnvelope(CLINIC_DEMO_STORAGE_KEY, CLINIC_DEMO_SCHEMA_VERSION, state);
+    saveDemoEnvelope(
+      CLINIC_DEMO_STORAGE_KEY,
+      CLINIC_DEMO_SCHEMA_VERSION,
+      state,
+      DEMO_ECOSYSTEM_ID
+    );
   }, [enabled, state]);
 
   useEffect(() => {
@@ -113,7 +121,12 @@ export function useClinicPreviewStore(enabled = true): UseClinicPreviewStoreResu
     setState(fresh);
     setDemoRecoveryNotice(null);
     if (enabled) {
-      saveDemoEnvelope(CLINIC_DEMO_STORAGE_KEY, CLINIC_DEMO_SCHEMA_VERSION, fresh);
+      saveDemoEnvelope(
+        CLINIC_DEMO_STORAGE_KEY,
+        CLINIC_DEMO_SCHEMA_VERSION,
+        fresh,
+        DEMO_ECOSYSTEM_ID
+      );
     }
   }, [enabled]);
 
@@ -276,7 +289,7 @@ export function useClinicPreviewStore(enabled = true): UseClinicPreviewStoreResu
         brandName: targetMed.brandName,
         batchNumber: input.batchNumber.trim(),
         expiryDate: input.expiryDate,
-        quantity: input.quantity,
+        quantity: Math.max(0, input.quantity),
         unitCost: input.unitCost,
         mrp: input.mrp,
         supplierId: input.supplierId,
@@ -289,9 +302,11 @@ export function useClinicPreviewStore(enabled = true): UseClinicPreviewStoreResu
         createdAt: stamp,
         updatedAt: stamp,
       };
+      const nextBatches = [batch, ...state.batches];
+      const nextQty = calculateClinicAvailableQty(nextBatches, targetMed.id);
       const medicine: ClinicMedicine = {
         ...targetMed,
-        currentQty: targetMed.currentQty + Math.max(0, input.quantity),
+        currentQty: nextQty,
         lastVerifiedAt: stamp,
         updatedAt: stamp,
       };
@@ -304,23 +319,29 @@ export function useClinicPreviewStore(enabled = true): UseClinicPreviewStoreResu
         brandName: medicine.brandName,
         batchNumber: batch.batchNumber,
         actionType: 'receive',
-        deltaQty: input.quantity,
-        quantityAfter: medicine.currentQty,
+        deltaQty: batch.quantity,
+        quantityAfter: nextQty,
         department: input.department,
         reason: input.notes || 'Demo batch received',
         performedByUid: DEMO_CLINIC_OWNER_UID,
-        performedByName: input.performedByName || 'Dr. Meera Nair (Demo)',
+        performedByName: input.performedByName || DEMO_CLINIC_STAFF[0].name,
         createdAt: stamp,
       };
-      setState((prev) => ({
-        ...prev,
-        batches: [batch, ...prev.batches],
-        medicines: prev.medicines.map((m) => (m.id === medicine.id ? medicine : m)),
-        stockLogs: [log, ...prev.stockLogs],
-      }));
+      setState((prev) => {
+        const updatedBatches = [batch, ...prev.batches];
+        const medQty = calculateClinicAvailableQty(updatedBatches, targetMed.id);
+        return {
+          ...prev,
+          batches: updatedBatches,
+          medicines: prev.medicines.map((m) =>
+            m.id === medicine.id ? { ...medicine, currentQty: medQty } : m
+          ),
+          stockLogs: [{ ...log, quantityAfter: medQty }, ...prev.stockLogs],
+        };
+      });
       return { batch, medicine, log };
     },
-    [state.medicines]
+    [state.batches, state.medicines]
   );
 
   const updateBatch = useCallback(
@@ -329,29 +350,51 @@ export function useClinicPreviewStore(enabled = true): UseClinicPreviewStoreResu
       patch: Parameters<UseClinicStoreResult['updateBatch']>[1]
     ) => {
       let updated: ClinicBatch | null = null;
-      setState((prev) => ({
-        ...prev,
-        batches: prev.batches.map((b) => {
+      const stamp = nowStamp();
+      setState((prev) => {
+        const nextBatches = prev.batches.map((b) => {
           if (b.id !== batchId) return b;
-          updated = { ...applyPatch(b, patch), updatedAt: nowStamp() };
+          updated = { ...applyPatch(b, patch), updatedAt: stamp };
           return updated;
-        }),
-      }));
+        });
+        const targetMedId = updated?.medicineId;
+        return {
+          ...prev,
+          batches: nextBatches,
+          medicines: targetMedId
+            ? prev.medicines.map((m) =>
+                m.id === targetMedId
+                  ? {
+                      ...m,
+                      currentQty: calculateClinicAvailableQty(nextBatches, targetMedId),
+                      updatedAt: stamp,
+                    }
+                  : m
+              )
+            : prev.medicines,
+        };
+      });
       return updated ?? state.batches[0];
     },
     [state.batches]
   );
 
   const deleteBatch = useCallback(async (batchId: string) => {
+    const stamp = nowStamp();
     setState((prev) => {
       const target = prev.batches.find((b) => b.id === batchId);
       if (!target) return prev;
+      const nextBatches = prev.batches.filter((b) => b.id !== batchId);
       return {
         ...prev,
-        batches: prev.batches.filter((b) => b.id !== batchId),
+        batches: nextBatches,
         medicines: prev.medicines.map((m) =>
           m.id === target.medicineId
-            ? { ...m, currentQty: Math.max(0, m.currentQty - target.quantity), updatedAt: nowStamp() }
+            ? {
+                ...m,
+                currentQty: calculateClinicAvailableQty(nextBatches, target.medicineId),
+                updatedAt: stamp,
+              }
             : m
         ),
       };
@@ -371,13 +414,14 @@ export function useClinicPreviewStore(enabled = true): UseClinicPreviewStoreResu
         input.actionType === 'expiry_writeoff';
       const signedDelta = isOutgoing ? -Math.abs(input.quantity) : input.quantity;
       const nextBatchQty = Math.max(0, targetBatch.quantity + signedDelta);
-      const nextMedQty = Math.max(0, targetMed.currentQty + signedDelta);
       const batch: ClinicBatch = {
         ...targetBatch,
         quantity: nextBatchQty,
         status: input.nextBatchStatus ?? targetBatch.status,
         updatedAt: stamp,
       };
+      const nextBatchesSnapshot = state.batches.map((b) => (b.id === batch.id ? batch : b));
+      const nextMedQty = calculateClinicAvailableQty(nextBatchesSnapshot, targetMed.id);
       const medicine: ClinicMedicine = {
         ...targetMed,
         currentQty: nextMedQty,
@@ -400,15 +444,21 @@ export function useClinicPreviewStore(enabled = true): UseClinicPreviewStoreResu
         referenceRequirementId: input.referenceRequirementId,
         reason: input.reason,
         performedByUid: DEMO_CLINIC_OWNER_UID,
-        performedByName: input.performedByName || 'Dr. Meera Nair (Demo)',
+        performedByName: input.performedByName || DEMO_CLINIC_STAFF[0].name,
         createdAt: stamp,
       };
-      setState((prev) => ({
-        ...prev,
-        medicines: prev.medicines.map((m) => (m.id === medicine.id ? medicine : m)),
-        batches: prev.batches.map((b) => (b.id === batch.id ? batch : b)),
-        stockLogs: [log, ...prev.stockLogs],
-      }));
+      setState((prev) => {
+        const updatedBatches = prev.batches.map((b) => (b.id === batch.id ? batch : b));
+        const medQty = calculateClinicAvailableQty(updatedBatches, targetMed.id);
+        return {
+          ...prev,
+          medicines: prev.medicines.map((m) =>
+            m.id === medicine.id ? { ...medicine, currentQty: medQty } : m
+          ),
+          batches: updatedBatches,
+          stockLogs: [{ ...log, quantityAfter: medQty }, ...prev.stockLogs],
+        };
+      });
       return { medicine, batch, log };
     },
     [state.batches, state.medicines]
@@ -432,7 +482,7 @@ export function useClinicPreviewStore(enabled = true): UseClinicPreviewStoreResu
         requiredByDate: input.requiredByDate,
         status: input.status ?? 'submitted',
         requestedByUid: DEMO_CLINIC_OWNER_UID,
-        requestedByName: 'Dr. Meera Nair (Demo)',
+        requestedByName: DEMO_CLINIC_STAFF[0].name,
         notes: input.notes,
         createdAt: stamp,
         updatedAt: stamp,
@@ -720,13 +770,6 @@ export function useClinicPreviewStore(enabled = true): UseClinicPreviewStoreResu
           const medIdx = nextMeds.findIndex((m) => m.id === li.medicineId);
           if (medIdx === -1) continue;
           const med = nextMeds[medIdx];
-          const updatedQty = med.currentQty + r.receivedDeltaQty;
-          nextMeds[medIdx] = {
-            ...med,
-            currentQty: updatedQty,
-            lastVerifiedAt: stamp,
-            updatedAt: stamp,
-          };
           const batchId = makeDemoId('cbat');
           const batchNumber = `RCV-${order.orderNumber.replace(/[^A-Z0-9]/gi, '').slice(-4)}-${Math.floor(10 + Math.random() * 89)}`;
           nextBatches = [
@@ -745,7 +788,7 @@ export function useClinicPreviewStore(enabled = true): UseClinicPreviewStoreResu
               supplierName: order.supplierName,
               orderId: order.id,
               receivedDate: stamp.slice(0, 10),
-              department: 'Dispensary',
+              department: 'Central Dispensary',
               status: 'active',
               notes: `Received from ${order.orderNumber} (demo)`,
               createdAt: stamp,
@@ -753,6 +796,13 @@ export function useClinicPreviewStore(enabled = true): UseClinicPreviewStoreResu
             },
             ...nextBatches,
           ];
+          const updatedQty = calculateClinicAvailableQty(nextBatches, med.id);
+          nextMeds[medIdx] = {
+            ...med,
+            currentQty: updatedQty,
+            lastVerifiedAt: stamp,
+            updatedAt: stamp,
+          };
           newLogs.push({
             id: makeDemoId('clog'),
             clinicId: DEMO_CLINIC_ID,
@@ -764,11 +814,11 @@ export function useClinicPreviewStore(enabled = true): UseClinicPreviewStoreResu
             actionType: 'receive',
             deltaQty: r.receivedDeltaQty,
             quantityAfter: updatedQty,
-            department: 'Dispensary',
+            department: 'Central Dispensary',
             referenceOrderId: order.id,
             reason: `Received against ${order.orderNumber} (demo)`,
             performedByUid: DEMO_CLINIC_OWNER_UID,
-            performedByName: 'Dr. Meera Nair (Demo)',
+            performedByName: DEMO_CLINIC_STAFF[0].name,
             createdAt: stamp,
           });
         }

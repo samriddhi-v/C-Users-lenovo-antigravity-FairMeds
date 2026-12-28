@@ -4,7 +4,6 @@ import {
   Boxes,
   Home,
   Languages,
-  Menu,
   Search,
   SlidersHorizontal,
   Truck,
@@ -14,6 +13,8 @@ import { AccountMenuDropdown } from './components/account/AccountMenuDropdown';
 import { AccountUtilitiesModal } from './components/account/AccountUtilitiesModal';
 import { NotificationPopover } from './components/account/NotificationPopover';
 import { FairMedsLogoMark } from './components/BotanicalGraphics';
+import { SharedTopBar } from './components/SharedTopBar';
+import { ThemeSwitcher } from './components/ThemeSwitcher';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LandingPage } from './components/LandingPage';
 import { PatientWorkspace } from './components/patient/PatientWorkspace';
@@ -37,8 +38,11 @@ import { useAuthSession } from './hooks/useAuthSession';
 import { useClinicPreviewStore } from './hooks/useClinicPreviewStore';
 import { useClinicStore } from './hooks/useClinicStore';
 import { useFontScale, useTheme } from './hooks/useTheme';
+import { useOperatingHours } from './hooks/useOperatingHours';
 import { useUnifiedStore } from './hooks/useUnifiedStore';
-import { ThemeSwitcher } from './components/ThemeSwitcher';
+import { StoreAvailabilityCard } from './components/pharmacy/StoreAvailabilityCard';
+import { canManageOperatingHours } from './lib/operatingHours';
+import { getDemoPharmacyLocation } from './lib/demoEcosystem';
 import { getText, NAV_LABELS } from './lib/i18n';
 import {
   persistPreviewMode,
@@ -84,7 +88,7 @@ const SIX_SECTIONS: Array<{
 const LANG_KEY = 'fairmeds_lang';
 
 function WorkspaceShell() {
-  const { themeMode, setThemeMode } = useTheme();
+  const { themeMode, resolvedTheme, setThemeMode } = useTheme();
   const [route, setRoute] = useState<AppRoute>(() => parseRoute(window.location.pathname));
   const [previewMode, setPreviewMode] = useState<boolean>(() => readInitialPreviewMode());
   const authSession = useAuthSession();
@@ -103,6 +107,7 @@ function WorkspaceShell() {
     enabled: route.view === 'clinic' && !previewMode,
   });
   const clinicPreview = useClinicPreviewStore(route.view === 'clinic' && previewMode);
+  const operatingHours = useOperatingHours({ isPreviewMode: previewMode });
   const [lang, setLang] = useState<Language>(() => {
     const saved = window.localStorage.getItem(LANG_KEY);
     return saved === 'hi' ? 'hi' : 'en';
@@ -366,16 +371,21 @@ function WorkspaceShell() {
         <PatientWorkspace
           lang={lang}
           themeMode={themeMode}
+          resolvedTheme={resolvedTheme}
+          fontScale={fontScale}
           reduceMotion={account.ext.reduceMotionMode}
           isPreviewMode={previewMode}
           onExitPreview={exitPreviewMode}
-          onResetDemo={previewMode ? store.resetDemoData : undefined}
+          onResetDemo={undefined}
           verifiedPublicListings={store.verifiedPublicListings}
           sampleListings={store.demoPublicAvailability}
           publicCloudLoaded={store.publicCloudLoaded}
+          getOperatingStatus={operatingHours.getStatus}
           signedInLabel={signedInLabel}
           onChangeLang={handleLanguageChange}
           onChangeTheme={setThemeMode}
+          onChangeFontScale={setFontScale}
+          onChangeReduceMotion={(next) => account.updateExt({ reduceMotionMode: next })}
           onBack={() => go({ view: 'entry' })}
           onSignIn={() => void authSession.signInWithGoogle()}
           onSignOut={() => void authSession.signOutUser()}
@@ -391,6 +401,7 @@ function WorkspaceShell() {
         <ClinicWorkspace
           lang={lang}
           themeMode={themeMode}
+          resolvedTheme={resolvedTheme}
           fontScale={fontScale}
           reduceMotion={account.ext.reduceMotionMode}
           isPreviewMode={previewMode}
@@ -409,6 +420,7 @@ function WorkspaceShell() {
           onChangeLang={handleLanguageChange}
           onChangeTheme={setThemeMode}
           onChangeFontScale={setFontScale}
+          onChangeReduceMotion={(next) => account.updateExt({ reduceMotionMode: next })}
           onBack={() => go({ view: 'entry' })}
         />
       </div>
@@ -585,65 +597,22 @@ function WorkspaceShell() {
     <div
       className={`min-h-screen bg-[var(--fm-bg)] text-[var(--fm-text)] flex flex-col ${shellClass}`}
     >
-      {/* Top Bar: Deep Forest Botanical Header */}
-      <header className="sticky top-0 z-30 fm-glass-header text-[#FFFCF6] px-4 sm:px-6 min-h-[64px] py-2 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen((v) => !v)}
-            aria-label="Toggle menu"
-            className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border border-[#FFFCF6]/25 bg-[#FFFCF6]/10 text-[#FFFCF6]"
-          >
-            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigateTo('home')}
-            className="inline-flex items-center gap-2.5 text-xl font-bold tracking-tight text-[#FFFCF6] whitespace-nowrap font-display"
-          >
-            <FairMedsLogoMark className="w-8 h-8" variant="light" />
-            <span>FairMeds</span>
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => go({ view: 'entry' })}
-            className="hidden sm:inline-flex min-h-[36px] px-3 py-1 rounded-lg text-xs font-medium text-[#DCE6DA] hover:text-[#FFFCF6] hover:bg-[#FFFCF6]/12 whitespace-nowrap transition-colors"
-          >
-            {lang === 'hi' ? 'कार्यस्थान' : 'Workspaces'}
-          </button>
-
-          <span className="hidden md:inline-flex items-center gap-1.5 text-[0.6875rem] font-medium text-[#E3ECE5] bg-[#173024]/50 border border-[#FFFCF6]/15 px-2.5 py-1 rounded-full mr-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#D0B17B]" />
-            {previewMode
-              ? lang === 'hi'
-                ? 'डेमो प्रीव्यू (सैंपल डेटा)'
-                : 'Demo Preview (Sample Data)'
-              : txt.cloudBadge}
-          </span>
-          {previewMode && (
-            <button
-              type="button"
-              onClick={exitPreviewMode}
-              className="min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold border border-[#F5DFB0]/45 bg-[#D0B17B]/20 hover:bg-[#D0B17B]/30 text-[#F5DFB0] whitespace-nowrap transition-colors"
-            >
-              {lang === 'hi' ? 'प्रीव्यू बंद करें' : 'Exit preview'}
-            </button>
-          )}
-
-          <div className="hidden sm:block">
-            <ThemeSwitcher
-              themeMode={themeMode}
-              onChange={setThemeMode}
-              lang={lang}
-              compact
-              tone="dark"
-            />
-          </div>
-
+      {/* Shared Standard FairMeds Top Bar */}
+      <SharedTopBar
+        workspace="pharmacy"
+        lang={lang}
+        themeMode={themeMode}
+        resolvedTheme={resolvedTheme}
+        isPreviewMode={previewMode}
+        statusLabel={!previewMode ? txt.cloudBadge : undefined}
+        mobileMenuOpen={mobileMenuOpen}
+        onToggleMobileMenu={() => setMobileMenuOpen((v) => !v)}
+        onBrandClick={() => navigateTo('home')}
+        onBackToWorkspaces={() => go({ view: 'entry' })}
+        onExitPreview={exitPreviewMode}
+        onChangeTheme={setThemeMode}
+        onOpenSettings={() => openAccountSection('settings')}
+        notificationsSlot={
           <NotificationPopover
             lang={lang}
             tone="dark"
@@ -654,16 +623,8 @@ function WorkspaceShell() {
             onNavigateDestination={handleNotificationDestination}
             onViewAll={() => openAccountSection('notifications')}
           />
-
-          <button
-            type="button"
-            onClick={() => handleLanguageChange(lang === 'en' ? 'hi' : 'en')}
-            className="min-h-[38px] px-3 py-1.5 bg-[#FFFCF6]/10 hover:bg-[#FFFCF6]/18 border border-[#FFFCF6]/20 rounded-lg text-xs font-medium text-[#FFFCF6] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-          >
-            <Languages className="w-4 h-4 text-[#F5DFB0]" />
-            <span>{lang === 'en' ? 'हिन्दी' : 'English'}</span>
-          </button>
-
+        }
+        accountSlot={
           <AccountMenuDropdown
             lang={lang}
             tone="dark"
@@ -672,35 +633,38 @@ function WorkspaceShell() {
             isCloud={store.isCloud}
             unreadCount={account.unreadCount}
             registrationStatus={account.ext.registrationStatus}
+            isPreviewMode={previewMode}
+            onExitPreview={exitPreviewMode}
+            onBackToWorkspaces={() => go({ view: 'entry' })}
             onOpenSection={openAccountSection}
             onSignIn={() => void authSession.signInWithGoogle()}
             onSignOut={() => void authSession.signOutUser()}
           />
-        </div>
-      </header>
+        }
+      />
 
       <div className="flex-1 flex relative">
         {mobileMenuOpen && (
           <div
             onClick={() => setMobileMenuOpen(false)}
-            className="fixed inset-0 bg-black/30 z-30 lg:hidden"
+            className="fixed inset-0 bg-[var(--fm-overlay)] z-30 lg:hidden"
           />
         )}
 
         {/* Strict 6-Item Left Sidebar */}
         <aside
-          className={`fixed lg:static inset-y-0 left-0 z-40 w-[16rem] max-w-[85vw] shrink-0 bg-[#FFFCF6] border-r border-[#DDD5C7] flex flex-col transition-transform duration-150 lg:translate-x-0 ${
+          className={`fixed lg:static inset-y-0 left-0 z-40 w-[16rem] max-w-[85vw] shrink-0 bg-[var(--fm-sidebar-bg)] border-r border-[var(--fm-border)] flex flex-col transition-transform duration-150 lg:translate-x-0 ${
             mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
           }`}
         >
-          <div className="px-4 py-4 border-b border-[#EAE3D7] bg-[#F3EDE2]/45">
-            <p className="text-[0.6875rem] font-semibold tracking-[0.14em] uppercase text-[var(--fm-forest)]">
+          <div className="px-4 py-4 border-b border-[var(--fm-border-soft)] bg-[var(--fm-surface-2)]/70">
+            <p className="text-[0.6875rem] font-semibold tracking-[0.14em] uppercase text-[var(--fm-accent)]">
               {lang === 'hi' ? 'फार्मेसी' : 'Pharmacy'}
             </p>
-            <p className="text-xs font-semibold text-[#30342F] truncate mt-1">
+            <p className="text-xs font-semibold text-[var(--fm-heading)] truncate mt-1">
               {activePharmacy.name}
             </p>
-            <p className="text-xs text-[#5A6056] truncate mt-0.5">{activePharmacy.city}</p>
+            <p className="text-xs text-[var(--fm-muted)] truncate mt-0.5">{activePharmacy.city}</p>
           </div>
 
           <nav className="p-3 space-y-1 flex-1">
@@ -714,18 +678,18 @@ function WorkspaceShell() {
                   onClick={() => navigateTo(id)}
                   className={`w-full min-h-[46px] px-3.5 py-2.5 rounded-xl text-left text-sm font-medium flex items-center gap-3 transition-all ${
                     active
-                      ? 'text-[#FFFCF6] shadow-sm'
-                      : 'text-[#30342F] hover:bg-[#F3EDE2]'
+                      ? 'text-[var(--fm-primary-fg)] shadow-sm'
+                      : 'text-[var(--fm-text-soft)] hover:bg-[var(--fm-hover)] hover:text-[var(--fm-heading)]'
                   }`}
                   style={
                     active
-                      ? { background: 'linear-gradient(135deg, #244536 0%, #315B4B 72%, #4E7262 100%)' }
+                      ? { background: 'var(--fm-gradient-brand)' }
                       : undefined
                   }
                 >
                   <Icon
                     className={`w-4 h-4 shrink-0 ${
-                      active ? 'text-[#D0B17B]' : 'text-[#5A6056]'
+                      active ? 'text-[var(--fm-icon-on-brand)]' : 'text-[var(--fm-muted)]'
                     }`}
                   />
                   <span className="truncate">{label}</span>
@@ -785,6 +749,41 @@ function WorkspaceShell() {
               poolRequests={store.poolRequests}
               supplierOrders={store.supplierOrders}
               stockLogs={store.stockLogs}
+              availabilityCard={(() => {
+                const ownerRole = account.ext.staff.some(
+                  (m) => m.active && m.role === 'owner'
+                )
+                  ? 'owner'
+                  : account.ext.staff.find((m) => m.active)?.role ?? 'staff_member';
+                const canManage = previewMode
+                  ? canManageOperatingHours(ownerRole)
+                  : Boolean(store.user && store.pharmacy);
+                return (
+                  <StoreAvailabilityCard
+                    lang={lang}
+                    pharmacyId={activePharmacy.id}
+                    pharmacyName={activePharmacy.name}
+                    locationLabel={
+                      previewMode
+                        ? getDemoPharmacyLocation(activePharmacy.id)?.displayLabel
+                        : [activePharmacy.address, activePharmacy.city].filter(Boolean).join(', ') ||
+                          undefined
+                    }
+                    isPreviewMode={previewMode}
+                    canManage={canManage}
+                    actorLabel={
+                      previewMode
+                        ? account.ext.ownerName || activePharmacy.name
+                        : authSession.user?.displayName || activePharmacy.name
+                    }
+                    config={operatingHours.getConfig(activePharmacy.id)}
+                    status={operatingHours.getStatus(activePharmacy.id)}
+                    onSaveSchedule={operatingHours.updateSchedule}
+                    onSetOverride={operatingHours.setManualOverride}
+                    onClearOverride={operatingHours.clearManualOverride}
+                  />
+                );
+              })()}
               onNavigate={navigateTo}
             />
           )}
@@ -834,6 +833,8 @@ function WorkspaceShell() {
               lang={lang}
               medicines={store.medicines}
               publicAvailability={store.publicAvailability}
+              isPreviewMode={previewMode}
+              getOperatingStatus={operatingHours.getStatus}
               onVerifyToday={store.verifyAvailabilityToday}
               onOpenPatientPortal={() => go({ view: 'patient' })}
             />

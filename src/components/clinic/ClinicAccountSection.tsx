@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -18,8 +18,12 @@ import {
 } from '../../lib/clinicStore';
 import { classifyClinicError, type UseClinicStoreResult } from '../../hooks/useClinicStore';
 import type { AuthSessionState } from '../../hooks/useAuthSession';
-import { FontScaleControl } from '../FontScaleControl';
-import { ThemeSwitcher } from '../ThemeSwitcher';
+import {
+  AppearanceSettingsSection,
+  LanguageSettingsSection,
+  SettingCard,
+  SettingsTabBar,
+} from '../settings/SettingsPrimitives';
 import { ClinicLinkPasswordCard } from './ClinicLinkPasswordCard';
 import type {
   ClinicMemberRole,
@@ -27,7 +31,7 @@ import type {
   ClinicType,
 } from '../../types/clinic';
 import type { Language } from '../../types/fairmeds';
-import type { FontScale, ThemeMode } from '../../types/account';
+import type { FontScale, SettingsCategory, ThemeMode } from '../../types/account';
 import {
   CLINIC_PERMISSION_LABELS,
   CLINIC_ROLE_LABELS,
@@ -52,6 +56,7 @@ interface ClinicAccountSectionProps {
   lang: Language;
   themeMode: ThemeMode;
   fontScale?: FontScale;
+  reduceMotion?: boolean;
   clinic: UseClinicStoreResult;
   isPreviewMode?: boolean;
   onResetDemo?: () => void;
@@ -59,6 +64,7 @@ interface ClinicAccountSectionProps {
   onChangeLang: (lang: Language) => void;
   onChangeTheme: (mode: ThemeMode) => void;
   onChangeFontScale?: (next: FontScale) => void;
+  onChangeReduceMotion?: (next: boolean) => void;
 }
 
 const CLINIC_TYPE_LIST: ClinicType[] = [
@@ -73,7 +79,8 @@ export const ClinicAccountSection: React.FC<ClinicAccountSectionProps> = ({
   mode,
   lang,
   themeMode,
-  fontScale = 'default',
+  fontScale = 'md',
+  reduceMotion = false,
   clinic,
   isPreviewMode = false,
   onResetDemo,
@@ -81,8 +88,10 @@ export const ClinicAccountSection: React.FC<ClinicAccountSectionProps> = ({
   onChangeLang,
   onChangeTheme,
   onChangeFontScale,
+  onChangeReduceMotion,
 }) => {
   const hi = lang === 'hi';
+  const [settingsTab, setSettingsTab] = useState<SettingsCategory>('general');
   const profile = clinic.clinicProfile!;
   const canEditProfile = clinic.isOwner || clinic.hasPermission('manage_clinic');
 
@@ -107,6 +116,7 @@ export const ClinicAccountSection: React.FC<ClinicAccountSectionProps> = ({
 
   // Add staff modal state
   const [staffModalOpen, setStaffModalOpen] = useState(false);
+  const [staffError, setStaffError] = useState<string | null>(null);
   const [mUid, setMUid] = useState('');
   const [mName, setMName] = useState('');
   const [mEmail, setMEmail] = useState('');
@@ -120,6 +130,26 @@ export const ClinicAccountSection: React.FC<ClinicAccountSectionProps> = ({
   const [busy, setBusy] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
+
+  const lastFocusedRef = useRef<HTMLElement | null>(null);
+  const staffCloseRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!staffModalOpen) {
+      if (lastFocusedRef.current) {
+        const el = lastFocusedRef.current;
+        lastFocusedRef.current = null;
+        requestAnimationFrame(() => el.focus?.());
+      }
+      return;
+    }
+    requestAnimationFrame(() => staffCloseRef.current?.focus());
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) setStaffModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [staffModalOpen, busy]);
 
   const handleSaveProfile = async (submitForReview = false) => {
     setBusy(true);
@@ -192,6 +222,7 @@ export const ClinicAccountSection: React.FC<ClinicAccountSectionProps> = ({
   const handleAddStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
+    setStaffError(null);
     setFeedback(null);
     try {
       await clinic.addClinicMember({
@@ -211,7 +242,7 @@ export const ClinicAccountSection: React.FC<ClinicAccountSectionProps> = ({
       setMDept('');
       setFeedback({ type: 'ok', msg: hi ? 'सदस्य जोड़ा गया।' : 'Team member added.' });
     } catch (err) {
-      setFeedback({ type: 'err', msg: classifyClinicError(err).message });
+      setStaffError(classifyClinicError(err).message);
     } finally {
       setBusy(false);
     }
@@ -238,10 +269,10 @@ export const ClinicAccountSection: React.FC<ClinicAccountSectionProps> = ({
   const banner = feedback && (
     <div
       role={feedback.type === 'err' ? 'alert' : 'status'}
-      className={`rounded-xl border p-3 flex items-center gap-2.5 text-sm ${
+      className={`rounded-xl border p-3.5 flex items-center gap-2.5 text-sm font-medium ${
         feedback.type === 'err'
-          ? 'border-[var(--fm-danger)]/35 bg-[var(--fm-danger)]/10 text-[var(--fm-danger)]'
-          : 'border-[var(--fm-accent)]/35 bg-[var(--fm-accent)]/10 text-[var(--fm-accent)]'
+          ? 'border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] text-[var(--fm-danger-fg)]'
+          : 'border-[var(--fm-success-border)] bg-[var(--fm-success-bg)] text-[var(--fm-success-fg)]'
       }`}
     >
       {feedback.type === 'err' ? (
@@ -250,7 +281,12 @@ export const ClinicAccountSection: React.FC<ClinicAccountSectionProps> = ({
         <CheckCircle2 className="w-4 h-4 shrink-0" />
       )}
       <span className="flex-1">{feedback.msg}</span>
-      <button type="button" onClick={() => setFeedback(null)} className="cursor-pointer">
+      <button
+        type="button"
+        onClick={() => setFeedback(null)}
+        aria-label={hi ? 'संदेश बंद करें' : 'Dismiss message'}
+        className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg hover:bg-[var(--fm-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fm-accent)]"
+      >
         <X className="w-4 h-4" />
       </button>
     </div>
@@ -296,12 +332,12 @@ export const ClinicAccountSection: React.FC<ClinicAccountSectionProps> = ({
         <div className={`${CLINIC_CARD} p-6 space-y-4`}>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="sm:col-span-2">
-              <label className={CLINIC_LABEL}>{hi ? 'क्लिनिक का नाम' : 'Clinic name'}</label>
-              <input disabled={!canEditProfile} type="text" value={name} onChange={(e) => setName(e.target.value)} className={CLINIC_INPUT} />
+              <label htmlFor="cp-name" className={CLINIC_LABEL}>{hi ? 'क्लिनिक का नाम' : 'Clinic name'}</label>
+              <input id="cp-name" disabled={!canEditProfile} type="text" value={name} onChange={(e) => setName(e.target.value)} className={CLINIC_INPUT} />
             </div>
             <div>
-              <label className={CLINIC_LABEL}>{hi ? 'प्रकार' : 'Clinic type'}</label>
-              <select disabled={!canEditProfile} value={clinicType} onChange={(e) => setClinicType(e.target.value as ClinicType)} className={CLINIC_INPUT}>
+              <label htmlFor="cp-type" className={CLINIC_LABEL}>{hi ? 'प्रकार' : 'Clinic type'}</label>
+              <select id="cp-type" disabled={!canEditProfile} value={clinicType} onChange={(e) => setClinicType(e.target.value as ClinicType)} className={CLINIC_INPUT}>
                 {CLINIC_TYPE_LIST.map((t) => (
                   <option key={t} value={t}>
                     {CLINIC_TYPE_LABELS[t][lang]}
@@ -310,48 +346,48 @@ export const ClinicAccountSection: React.FC<ClinicAccountSectionProps> = ({
               </select>
             </div>
             <div>
-              <label className={CLINIC_LABEL}>{hi ? 'विशेषज्ञता' : 'Specialty'}</label>
-              <input disabled={!canEditProfile} type="text" value={specialty} onChange={(e) => setSpecialty(e.target.value)} className={CLINIC_INPUT} />
+              <label htmlFor="cp-specialty" className={CLINIC_LABEL}>{hi ? 'विशेषज्ञता' : 'Specialty'}</label>
+              <input id="cp-specialty" disabled={!canEditProfile} type="text" value={specialty} onChange={(e) => setSpecialty(e.target.value)} className={CLINIC_INPUT} />
             </div>
             <div>
-              <label className={CLINIC_LABEL}>{hi ? 'पंजीकरण संख्या' : 'Registration number'}</label>
-              <input disabled={!canEditProfile} type="text" value={registrationNo} onChange={(e) => setRegistrationNo(e.target.value)} className={CLINIC_INPUT} />
+              <label htmlFor="cp-reg" className={CLINIC_LABEL}>{hi ? 'पंजीकरण संख्या' : 'Registration number'}</label>
+              <input id="cp-reg" disabled={!canEditProfile} type="text" value={registrationNo} onChange={(e) => setRegistrationNo(e.target.value)} className={CLINIC_INPUT} />
             </div>
             <div>
-              <label className={CLINIC_LABEL}>{hi ? 'फ़ोन' : 'Phone'}</label>
-              <input disabled={!canEditProfile} type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className={CLINIC_INPUT} />
+              <label htmlFor="cp-phone" className={CLINIC_LABEL}>{hi ? 'फ़ोन' : 'Phone'}</label>
+              <input id="cp-phone" disabled={!canEditProfile} type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className={CLINIC_INPUT} />
             </div>
             <div>
-              <label className={CLINIC_LABEL}>{hi ? 'ईमेल' : 'Email'}</label>
-              <input disabled={!canEditProfile} type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={CLINIC_INPUT} />
+              <label htmlFor="cp-email" className={CLINIC_LABEL}>{hi ? 'ईमेल' : 'Email'}</label>
+              <input id="cp-email" disabled={!canEditProfile} type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={CLINIC_INPUT} />
             </div>
             <div>
-              <label className="inline-flex items-center gap-2 text-sm mt-6 cursor-pointer">
-                <input disabled={!canEditProfile} type="checkbox" checked={gstExempt} onChange={(e) => setGstExempt(e.target.checked)} />
+              <label className="inline-flex items-center gap-2 text-sm mt-6 cursor-pointer min-h-[36px]">
+                <input disabled={!canEditProfile} type="checkbox" checked={gstExempt} onChange={(e) => setGstExempt(e.target.checked)} className="h-4 w-4 accent-[var(--fm-accent)]" />
                 {hi ? 'GST से छूट' : 'GST exempt'}
               </label>
             </div>
             {!gstExempt && (
               <div className="sm:col-span-2">
-                <label className={CLINIC_LABEL}>GSTIN</label>
-                <input disabled={!canEditProfile} type="text" value={gstin} onChange={(e) => setGstin(e.target.value)} className={`${CLINIC_INPUT} font-mono`} />
+                <label htmlFor="cp-gstin" className={CLINIC_LABEL}>GSTIN</label>
+                <input id="cp-gstin" disabled={!canEditProfile} type="text" value={gstin} onChange={(e) => setGstin(e.target.value)} className={`${CLINIC_INPUT} font-mono`} />
               </div>
             )}
             <div className="sm:col-span-2">
-              <label className={CLINIC_LABEL}>{hi ? 'पता' : 'Address'}</label>
-              <input disabled={!canEditProfile} type="text" value={address} onChange={(e) => setAddress(e.target.value)} className={CLINIC_INPUT} />
+              <label htmlFor="cp-address" className={CLINIC_LABEL}>{hi ? 'पता' : 'Address'}</label>
+              <input id="cp-address" disabled={!canEditProfile} type="text" value={address} onChange={(e) => setAddress(e.target.value)} className={CLINIC_INPUT} />
             </div>
             <div>
-              <label className={CLINIC_LABEL}>{hi ? 'शहर' : 'City'}</label>
-              <input disabled={!canEditProfile} type="text" value={city} onChange={(e) => setCity(e.target.value)} className={CLINIC_INPUT} />
+              <label htmlFor="cp-city" className={CLINIC_LABEL}>{hi ? 'शहर' : 'City'}</label>
+              <input id="cp-city" disabled={!canEditProfile} type="text" value={city} onChange={(e) => setCity(e.target.value)} className={CLINIC_INPUT} />
             </div>
             <div>
-              <label className={CLINIC_LABEL}>{hi ? 'राज्य' : 'State'}</label>
-              <input disabled={!canEditProfile} type="text" value={stateName} onChange={(e) => setStateName(e.target.value)} className={CLINIC_INPUT} />
+              <label htmlFor="cp-state" className={CLINIC_LABEL}>{hi ? 'राज्य' : 'State'}</label>
+              <input id="cp-state" disabled={!canEditProfile} type="text" value={stateName} onChange={(e) => setStateName(e.target.value)} className={CLINIC_INPUT} />
             </div>
             <div>
-              <label className={CLINIC_LABEL}>{hi ? 'पिन कोड' : 'PIN code'}</label>
-              <input disabled={!canEditProfile} type="text" value={pinCode} onChange={(e) => setPinCode(e.target.value)} className={`${CLINIC_INPUT} tabular-nums`} />
+              <label htmlFor="cp-pin" className={CLINIC_LABEL}>{hi ? 'पिन कोड' : 'PIN code'}</label>
+              <input id="cp-pin" disabled={!canEditProfile} type="text" value={pinCode} onChange={(e) => setPinCode(e.target.value)} className={`${CLINIC_INPUT} tabular-nums`} />
             </div>
           </div>
 
@@ -407,7 +443,15 @@ export const ClinicAccountSection: React.FC<ClinicAccountSectionProps> = ({
             </p>
           </div>
           {clinic.isOwner && (
-            <button type="button" onClick={() => setStaffModalOpen(true)} className={CLINIC_BTN_PRIMARY}>
+            <button
+              type="button"
+              onClick={() => {
+                lastFocusedRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                setStaffError(null);
+                setStaffModalOpen(true);
+              }}
+              className={CLINIC_BTN_PRIMARY}
+            >
               <Plus className="w-4 h-4" />
               {hi ? 'सदस्य जोड़ें' : 'Add member'}
             </button>
@@ -431,7 +475,7 @@ export const ClinicAccountSection: React.FC<ClinicAccountSectionProps> = ({
                 <p className="text-xs text-[var(--fm-muted)]">{clinic.currentMember.email}</p>
                 <div className="flex flex-wrap gap-1.5 pt-2">
                   {clinic.currentMember.permissions.map((p) => (
-                    <span key={p} className="px-2 py-0.5 rounded-md border border-[var(--fm-border)] bg-[var(--fm-surface-2)] text-xs">
+                    <span key={p} className="px-2 py-0.5 rounded-md border border-[var(--fm-border-strong)] bg-[var(--fm-surface-alt)] text-xs text-[var(--fm-text)]">
                       {CLINIC_PERMISSION_LABELS[p][lang]}
                     </span>
                   ))}
@@ -444,7 +488,7 @@ export const ClinicAccountSection: React.FC<ClinicAccountSectionProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full border-collapse">
                 <thead>
-                  <tr className="bg-[var(--fm-surface-2)]/60">
+                  <tr className="bg-[var(--fm-surface-alt)]">
                     <th className={CLINIC_TABLE_TH}>{hi ? 'सदस्य' : 'Member'}</th>
                     <th className={CLINIC_TABLE_TH}>{hi ? 'भूमिका' : 'Role'}</th>
                     <th className={CLINIC_TABLE_TH}>{hi ? 'अनुमतियाँ' : 'Permissions'}</th>
@@ -454,17 +498,22 @@ export const ClinicAccountSection: React.FC<ClinicAccountSectionProps> = ({
                 </thead>
                 <tbody>
                   {clinic.members.map((m) => (
-                    <tr key={m.uid}>
+                    <tr key={m.uid} className="hover:bg-[var(--fm-hover)] transition-colors">
                       <td className={CLINIC_TABLE_TD}>
                         <p className="font-medium text-[var(--fm-text)]">{m.name}</p>
-                        <p className="text-xs text-[var(--fm-muted)]">{m.email}</p>
+                        <p className="text-xs text-[var(--fm-muted)] break-all">{m.email}</p>
                       </td>
-                      <td className={CLINIC_TABLE_TD}>{CLINIC_ROLE_LABELS[m.role][lang]}</td>
-                      <td className={`${CLINIC_TABLE_TD} text-xs text-[var(--fm-muted)]`}>
+                      <td className={CLINIC_TABLE_TD}>
+                        <span className="text-sm text-[var(--fm-text)]">{CLINIC_ROLE_LABELS[m.role][lang]}</span>
+                        {m.department && (
+                          <p className="text-xs text-[var(--fm-muted)]">{m.department}</p>
+                        )}
+                      </td>
+                      <td className={`${CLINIC_TABLE_TD} text-xs text-[var(--fm-muted)] whitespace-nowrap`}>
                         {m.permissions.length} {hi ? 'अनुमतियाँ' : 'assigned'}
                       </td>
                       <td className={CLINIC_TABLE_TD}>
-                        <span className={`px-2 py-0.5 rounded-md text-xs font-medium ${statusChipClass(m.active ? 'sage' : 'danger')}`}>
+                        <span className={`inline-flex px-2 py-0.5 rounded-md text-xs font-medium ${statusChipClass(m.active ? 'sage' : 'danger')}`}>
                           {m.active ? (hi ? 'सक्रिय' : 'Active') : hi ? 'निष्क्रिय' : 'Inactive'}
                         </span>
                       </td>
@@ -474,7 +523,7 @@ export const ClinicAccountSection: React.FC<ClinicAccountSectionProps> = ({
                             type="button"
                             disabled={busy}
                             onClick={() => void handleToggleActive(m.uid, m.active)}
-                            className={m.active ? `${CLINIC_BTN_DANGER} min-h-[32px] text-xs` : `${CLINIC_BTN_SECONDARY} min-h-[32px] text-xs`}
+                            className={m.active ? `${CLINIC_BTN_DANGER} min-h-[36px] text-xs` : `${CLINIC_BTN_SECONDARY} min-h-[36px] text-xs`}
                           >
                             {m.active ? (
                               <>
@@ -499,30 +548,60 @@ export const ClinicAccountSection: React.FC<ClinicAccountSectionProps> = ({
         )}
 
         {staffModalOpen && (
-          <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-            <form onSubmit={handleAddStaff} className={`${CLINIC_CARD} w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-4`}>
-              <div className="flex items-center justify-between">
-                <h2 className="text-lg font-semibold">{hi ? 'नया क्लिनिक सदस्य जोड़ें' : 'Add team member'}</h2>
-                <button type="button" onClick={() => setStaffModalOpen(false)} className="cursor-pointer">
+          <div
+            className="fixed inset-0 z-[60] bg-[var(--fm-overlay)] flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="staff-modal-title"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !busy) setStaffModalOpen(false);
+            }}
+          >
+            <form
+              onSubmit={handleAddStaff}
+              className={`${CLINIC_CARD} fm-modal-in bg-[var(--fm-surface-elevated)] w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-4`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 id="staff-modal-title" className="font-display text-lg font-semibold text-[var(--fm-text)]">
+                  {hi ? 'नया क्लिनिक सदस्य जोड़ें' : 'Add team member'}
+                </h2>
+                <button
+                  ref={staffCloseRef}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setStaffModalOpen(false)}
+                  aria-label={hi ? 'मोडल बंद करें' : 'Close dialog'}
+                  className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg hover:bg-[var(--fm-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fm-accent)]"
+                >
                   <X className="w-4 h-4" />
                 </button>
               </div>
+              {staffError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] text-[var(--fm-danger-fg)] p-3 flex items-start gap-2 text-sm font-medium"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{staffError}</span>
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="sm:col-span-2">
-                  <label className={CLINIC_LABEL}>{hi ? 'Firebase Auth UID *' : 'Firebase Auth UID *'}</label>
-                  <input type="text" required value={mUid} onChange={(e) => setMUid(e.target.value)} className={`${CLINIC_INPUT} font-mono text-xs`} placeholder="User UID from Firebase Auth" />
+                  <label htmlFor="staff-uid" className={CLINIC_LABEL}>{hi ? 'Firebase Auth UID *' : 'Firebase Auth UID *'}</label>
+                  <input id="staff-uid" type="text" required value={mUid} onChange={(e) => setMUid(e.target.value)} className={`${CLINIC_INPUT} font-mono text-xs`} placeholder="User UID from Firebase Auth" />
                 </div>
                 <div>
-                  <label className={CLINIC_LABEL}>{hi ? 'नाम *' : 'Full name *'}</label>
-                  <input type="text" required value={mName} onChange={(e) => setMName(e.target.value)} className={CLINIC_INPUT} />
+                  <label htmlFor="staff-name" className={CLINIC_LABEL}>{hi ? 'नाम *' : 'Full name *'}</label>
+                  <input id="staff-name" type="text" required value={mName} onChange={(e) => setMName(e.target.value)} className={CLINIC_INPUT} />
                 </div>
                 <div>
-                  <label className={CLINIC_LABEL}>{hi ? 'ईमेल *' : 'Email *'}</label>
-                  <input type="email" required value={mEmail} onChange={(e) => setMEmail(e.target.value)} className={CLINIC_INPUT} />
+                  <label htmlFor="staff-email" className={CLINIC_LABEL}>{hi ? 'ईमेल *' : 'Email *'}</label>
+                  <input id="staff-email" type="email" required value={mEmail} onChange={(e) => setMEmail(e.target.value)} className={CLINIC_INPUT} />
                 </div>
                 <div>
-                  <label className={CLINIC_LABEL}>{hi ? 'भूमिका *' : 'Role *'}</label>
+                  <label htmlFor="staff-role" className={CLINIC_LABEL}>{hi ? 'भूमिका *' : 'Role *'}</label>
                   <select
+                    id="staff-role"
                     value={mRole}
                     onChange={(e) => {
                       const next = e.target.value as Exclude<ClinicMemberRole, 'owner'>;
@@ -539,18 +618,18 @@ export const ClinicAccountSection: React.FC<ClinicAccountSectionProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className={CLINIC_LABEL}>{hi ? 'विभाग' : 'Department'}</label>
-                  <input type="text" value={mDept} onChange={(e) => setMDept(e.target.value)} placeholder="Dispensary" className={CLINIC_INPUT} />
+                  <label htmlFor="staff-dept" className={CLINIC_LABEL}>{hi ? 'विभाग' : 'Department'}</label>
+                  <input id="staff-dept" type="text" value={mDept} onChange={(e) => setMDept(e.target.value)} placeholder="Dispensary" className={CLINIC_INPUT} />
                 </div>
               </div>
 
               <div className="space-y-2">
-                <label className={CLINIC_LABEL}>{hi ? 'अनुमतियाँ' : 'Permissions'}</label>
+                <span className={CLINIC_LABEL}>{hi ? 'अनुमतियाँ' : 'Permissions'}</span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
                   {ALL_CLINIC_PERMISSIONS.map((perm) => {
                     const checked = mPerms.includes(perm);
                     return (
-                      <label key={perm} className="inline-flex items-center gap-2 py-1 cursor-pointer">
+                      <label key={perm} className="inline-flex items-center gap-2 py-1.5 min-h-[36px] cursor-pointer">
                         <input
                           type="checkbox"
                           checked={checked}
@@ -559,6 +638,7 @@ export const ClinicAccountSection: React.FC<ClinicAccountSectionProps> = ({
                               checked ? prev.filter((p) => p !== perm) : [...prev, perm]
                             )
                           }
+                          className="h-4 w-4 accent-[var(--fm-accent)]"
                         />
                         <span>{CLINIC_PERMISSION_LABELS[perm][lang]}</span>
                       </label>
@@ -568,7 +648,7 @@ export const ClinicAccountSection: React.FC<ClinicAccountSectionProps> = ({
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setStaffModalOpen(false)} className={CLINIC_BTN_SECONDARY}>
+                <button type="button" disabled={busy} onClick={() => setStaffModalOpen(false)} className={CLINIC_BTN_SECONDARY}>
                   {hi ? 'रद्द करें' : 'Cancel'}
                 </button>
                 <button type="submit" disabled={busy} className={CLINIC_BTN_PRIMARY}>
@@ -585,159 +665,196 @@ export const ClinicAccountSection: React.FC<ClinicAccountSectionProps> = ({
 
   if (mode === 'settings') {
     return (
-      <div className="space-y-6 max-w-2xl fm-enter">
+      <div className="space-y-5 max-w-2xl fm-enter">
         <div>
           <h1 className={CLINIC_SECTION_HEADING}>{hi ? 'सेटिंग्स' : 'Settings'}</h1>
           <p className="text-sm text-[var(--fm-muted)] mt-1">
-            {hi ? 'प्रदर्शन थीम, भाषा और अलर्ट सीमाएँ।' : 'Appearance, language, and inventory alert thresholds.'}
+            {hi
+              ? 'सामान्य विवरण, अलर्ट, रूप व सहजता, और भाषा।'
+              : 'Manage general preferences, alerts, appearance, and language.'}
           </p>
         </div>
 
         {banner}
 
-        {authSession && (
-          <ClinicLinkPasswordCard lang={lang} authSession={authSession} />
+        <SettingsTabBar active={settingsTab} onChange={setSettingsTab} lang={lang} />
+
+        {settingsTab === 'general' && (
+          <div className="space-y-4">
+            <SettingCard className="space-y-2">
+              <p className="text-sm font-semibold text-[var(--fm-heading)]">
+                {profile.name} · {profile.city}
+              </p>
+              <p className="text-xs text-[var(--fm-muted)]">
+                {CLINIC_TYPE_LABELS[profile.clinicType][lang]} · Reg.{' '}
+                <span className="font-mono">{profile.registrationNo || '—'}</span>
+              </p>
+              <p className="text-xs text-[var(--fm-muted)]">
+                {hi
+                  ? 'प्रोफ़ाइल, स्टाफ व सहायता विकल्प शीर्ष दाईं ओर खाता मेनू में उपलब्ध हैं।'
+                  : 'Profile details, team access, and help are available from the top-right account menu.'}
+              </p>
+            </SettingCard>
+
+            {authSession && (
+              <ClinicLinkPasswordCard lang={lang} authSession={authSession} />
+            )}
+
+            {isPreviewMode && onResetDemo && (
+              <SettingCard className="space-y-3 border-[var(--fm-warn-border)]">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1 max-w-md">
+                    <h2 className="text-sm font-semibold text-[var(--fm-heading)]">
+                      {hi ? 'डेमो डेटा रीसेट करें' : 'Reset Demo Data'}
+                    </h2>
+                    <p className="text-xs text-[var(--fm-muted)]">
+                      {hi
+                        ? 'यह केवल आपके ब्राउज़र में सहेजे गए क्लिनिक डेमो बदलावों को हटाएगा और डिफ़ॉल्ट सैंपल डेटा वापस लाएगा। असली Firebase डेटा प्रभावित नहीं होगा।'
+                        : 'Discards local Clinic demo changes in this browser and restores default sample records. Real Firebase data is never affected.'}
+                    </p>
+                  </div>
+                  {!confirmResetOpen && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmResetOpen(true)}
+                      className={CLINIC_BTN_SECONDARY}
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                      {hi ? 'डेमो रीसेट करें' : 'Reset Demo Data'}
+                    </button>
+                  )}
+                </div>
+
+                {confirmResetOpen && (
+                  <div className="rounded-lg border border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] p-3.5 flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs text-[var(--fm-danger-fg)] font-medium">
+                      {hi
+                        ? 'क्या आप वाकई सभी क्लिनिक डेमो बदलाव हटाना चाहते हैं?'
+                        : 'Discard all Clinic demo changes and restore defaults?'}
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmResetOpen(false)}
+                        className={`${CLINIC_BTN_SECONDARY} min-h-[34px] text-xs`}
+                      >
+                        {hi ? 'रद्द करें' : 'Cancel'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onResetDemo();
+                          setConfirmResetOpen(false);
+                          setFeedback({
+                            type: 'ok',
+                            msg: hi
+                              ? 'क्लिनिक डेमो डेटा डिफ़ॉल्ट स्थिति में रीसेट हो गया।'
+                              : 'Clinic demo data restored to defaults.',
+                          });
+                        }}
+                        className={`${CLINIC_BTN_DANGER} min-h-[34px] text-xs`}
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        {hi ? 'हाँ, रीसेट करें' : 'Confirm reset'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </SettingCard>
+            )}
+          </div>
         )}
 
-        <div className={`${CLINIC_CARD} p-6 space-y-5`}>
-          <div className="space-y-2">
-            <label className={CLINIC_LABEL}>{hi ? 'थीम मोड' : 'Theme'}</label>
-            <ThemeSwitcher themeMode={themeMode} onChange={onChangeTheme} lang={lang} />
-          </div>
+        {settingsTab === 'alerts' && (
+          <div className="space-y-3">
+            <SettingCard>
+              <form onSubmit={handleSaveSettings} className="space-y-4">
+                <label className="flex items-center justify-between gap-4 cursor-pointer">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[var(--fm-heading)]">
+                      {hi ? 'क्लिनिक अलर्ट व सूचनाएँ सक्षम रखें' : 'Enable clinic stock & expiry alerts'}
+                    </p>
+                    <p className="text-xs text-[var(--fm-muted)] mt-0.5">
+                      {hi
+                        ? 'शीर्ष बार अलर्ट सूची और डैशबोर्ड अनुस्मारक नियंत्रित करता है।'
+                        : 'Controls live expiry, low-stock, urgent requirement, and order alerts.'}
+                    </p>
+                  </div>
+                  <input
+                    disabled={!canEditProfile}
+                    type="checkbox"
+                    checked={notificationsEnabled}
+                    onChange={(e) => setNotificationsEnabled(e.target.checked)}
+                    className="w-4.5 h-4.5 shrink-0 cursor-pointer"
+                  />
+                </label>
 
-          {onChangeFontScale && (
-            <div className="space-y-2">
-              <label className={CLINIC_LABEL}>
-                {hi ? 'फ़ॉन्ट आकार (छोटा 16px · डिफ़ॉल्ट 18px · बड़ा 20px)' : 'Font size (Small 16px · Default 18px · Larger 20px)'}
-              </label>
-              <FontScaleControl fontScale={fontScale} onChange={onChangeFontScale} lang={lang} />
-            </div>
-          )}
-
-          <div className="space-y-2">
-            <label className={CLINIC_LABEL}>{hi ? 'भाषा' : 'Display language'}</label>
-            <div className="flex gap-2">
-              {(['en', 'hi'] as const).map((code) => (
-                <button
-                  key={code}
-                  type="button"
-                  onClick={() => onChangeLang(code)}
-                  className={lang === code ? CLINIC_BTN_PRIMARY : CLINIC_BTN_SECONDARY}
-                >
-                  {code === 'en' ? 'English' : 'हिन्दी'}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <form onSubmit={handleSaveSettings} className="space-y-4 pt-4 border-t border-[var(--fm-border)]">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className={CLINIC_LABEL}>{hi ? 'एक्सपायरी अलर्ट विंडो (दिन)' : 'Expiry alert window (days)'}</label>
-                <input
-                  disabled={!canEditProfile}
-                  type="number"
-                  min={7}
-                  max={365}
-                  value={expiryAlertDays}
-                  onChange={(e) => setExpiryAlertDays(e.target.value)}
-                  className={`${CLINIC_INPUT} tabular-nums`}
-                />
-              </div>
-              <div>
-                <label className={CLINIC_LABEL}>{hi ? 'डिफ़ॉल्ट कम-स्टॉक स्तर' : 'Default low-stock threshold'}</label>
-                <input
-                  disabled={!canEditProfile}
-                  type="number"
-                  min={0}
-                  max={100000}
-                  value={lowStockDefault}
-                  onChange={(e) => setLowStockDefault(e.target.value)}
-                  className={`${CLINIC_INPUT} tabular-nums`}
-                />
-              </div>
-            </div>
-            <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
-              <input
-                disabled={!canEditProfile}
-                type="checkbox"
-                checked={notificationsEnabled}
-                onChange={(e) => setNotificationsEnabled(e.target.checked)}
-              />
-              {hi ? 'क्लिनिक अलर्ट व सूचनाएँ सक्षम रखें' : 'Enable clinic stock & expiry alerts'}
-            </label>
-            {canEditProfile && (
-              <div className="flex justify-end">
-                <button type="submit" disabled={busy} className={CLINIC_BTN_PRIMARY}>
-                  {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-                  {hi ? 'सेटिंग्स सहेजें' : 'Save settings'}
-                </button>
-              </div>
-            )}
-          </form>
-        </div>
-
-        {isPreviewMode && onResetDemo && (
-          <div className={`${CLINIC_CARD} p-6 space-y-3 border-[var(--fm-warn-border)]`}>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="space-y-1 max-w-md">
-                <h2 className="text-sm font-semibold text-[var(--fm-heading)]">
-                  {hi ? 'डेमो डेटा रीसेट करें' : 'Reset Demo Data'}
-                </h2>
-                <p className="text-xs text-[var(--fm-muted)]">
-                  {hi
-                    ? 'यह केवल आपके ब्राउज़र में सहेजे गए क्लिनिक डेमो बदलावों को हटाएगा और डिफ़ॉल्ट सैंपल डेटा वापस लाएगा। असली Firebase डेटा प्रभावित नहीं होगा।'
-                    : 'Discards local Clinic demo changes in this browser and restores default sample records. Real Firebase data is never affected.'}
-                </p>
-              </div>
-              {!confirmResetOpen && (
-                <button
-                  type="button"
-                  onClick={() => setConfirmResetOpen(true)}
-                  className={CLINIC_BTN_SECONDARY}
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  {hi ? 'डेमो रीसेट करें' : 'Reset Demo Data'}
-                </button>
-              )}
-            </div>
-
-            {confirmResetOpen && (
-              <div className="rounded-lg border border-[var(--fm-danger)]/35 bg-[var(--fm-danger)]/8 p-3.5 flex flex-wrap items-center justify-between gap-3">
-                <p className="text-xs text-[var(--fm-danger)] font-medium">
-                  {hi
-                    ? 'क्या आप वाकई सभी क्लिनिक डेमो बदलाव हटाना चाहते हैं?'
-                    : 'Discard all Clinic demo changes and restore defaults?'}
-                </p>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setConfirmResetOpen(false)}
-                    className={`${CLINIC_BTN_SECONDARY} min-h-[34px] text-xs`}
-                  >
-                    {hi ? 'रद्द करें' : 'Cancel'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onResetDemo();
-                      setConfirmResetOpen(false);
-                      setFeedback({
-                        type: 'ok',
-                        msg: hi
-                          ? 'क्लिनिक डेमो डेटा डिफ़ॉल्ट स्थिति में रीसेट हो गया।'
-                          : 'Clinic demo data restored to defaults.',
-                      });
-                    }}
-                    className={`${CLINIC_BTN_DANGER} min-h-[34px] text-xs`}
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    {hi ? 'हाँ, रीसेट करें' : 'Confirm reset'}
-                  </button>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-[var(--fm-border)]">
+                  <div>
+                    <label htmlFor="settings-expiry-days" className={CLINIC_LABEL}>
+                      {hi ? 'एक्सपायरी अलर्ट विंडो (दिन)' : 'Expiry alert window (days)'}
+                    </label>
+                    <input
+                      id="settings-expiry-days"
+                      disabled={!canEditProfile}
+                      type="number"
+                      min={7}
+                      max={365}
+                      value={expiryAlertDays}
+                      onChange={(e) => setExpiryAlertDays(e.target.value)}
+                      className={`${CLINIC_INPUT} tabular-nums`}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="settings-low-stock" className={CLINIC_LABEL}>
+                      {hi ? 'डिफ़ॉल्ट कम-स्टॉक स्तर' : 'Default low-stock threshold'}
+                    </label>
+                    <input
+                      id="settings-low-stock"
+                      disabled={!canEditProfile}
+                      type="number"
+                      min={0}
+                      max={100000}
+                      value={lowStockDefault}
+                      onChange={(e) => setLowStockDefault(e.target.value)}
+                      className={`${CLINIC_INPUT} tabular-nums`}
+                    />
+                  </div>
                 </div>
-              </div>
-            )}
+
+                {canEditProfile && (
+                  <div className="flex justify-end">
+                    <button type="submit" disabled={busy} className={CLINIC_BTN_PRIMARY}>
+                      {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+                      {hi ? 'अलर्ट सेटिंग्स सहेजें' : 'Save alert settings'}
+                    </button>
+                  </div>
+                )}
+              </form>
+            </SettingCard>
+
+            <div className="rounded-xl border border-[var(--fm-info-border)] bg-[var(--fm-info-bg)] px-4 py-3 text-xs text-[var(--fm-info-fg)] leading-relaxed">
+              {hi
+                ? 'नोट: क्लिनिक खाते में अभी एक मुख्य अलर्ट टॉगल समर्थित है; अलग-अलग श्रेणी टॉगल अभी उपलब्ध नहीं हैं।'
+                : 'Note: Clinic currently persists one master alert toggle along with expiry and low-stock thresholds. Independent per-category toggles are not supported yet.'}
+            </div>
           </div>
+        )}
+
+        {settingsTab === 'appearance' && (
+          <AppearanceSettingsSection
+            lang={lang}
+            themeMode={themeMode}
+            fontScale={fontScale}
+            reduceMotion={reduceMotion}
+            onChangeTheme={onChangeTheme}
+            onChangeFontScale={onChangeFontScale || (() => {})}
+            onChangeReduceMotion={onChangeReduceMotion}
+          />
+        )}
+
+        {settingsTab === 'language' && (
+          <LanguageSettingsSection lang={lang} onChangeLang={onChangeLang} />
         )}
       </div>
     );

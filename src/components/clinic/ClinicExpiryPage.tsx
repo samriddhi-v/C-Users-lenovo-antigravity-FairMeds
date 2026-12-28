@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CalendarClock,
@@ -53,6 +53,31 @@ export const ClinicExpiryPage: React.FC<ClinicExpiryPageProps> = ({ lang, clinic
   const [actionReason, setActionReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
+
+  const lastFocusRef = useRef<HTMLElement | null>(null);
+  const reasonRef = useRef<HTMLTextAreaElement | null>(null);
+  const qtyRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!actionModal) return;
+    lastFocusRef.current = document.activeElement as HTMLElement | null;
+    window.setTimeout(() => {
+      if (actionModal.action === 'quarantine') reasonRef.current?.focus();
+      else qtyRef.current?.focus();
+    }, 0);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) {
+        setActionModal(null);
+        setModalError(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      lastFocusRef.current?.focus();
+    };
+  }, [actionModal, busy]);
 
   const enriched = useMemo(
     () =>
@@ -103,6 +128,7 @@ export const ClinicExpiryPage: React.FC<ClinicExpiryPageProps> = ({ lang, clinic
 
   const openAction = (batch: ClinicBatch, action: ExpiryAction) => {
     setFeedback(null);
+    setModalError(null);
     setActionModal({ batch, action });
     setActionQty(String(batch.quantity));
     if (action === 'quarantine') {
@@ -119,11 +145,12 @@ export const ClinicExpiryPage: React.FC<ClinicExpiryPageProps> = ({ lang, clinic
     if (!actionModal) return;
     const { batch, action } = actionModal;
     if (!actionReason.trim()) {
-      setFeedback({ type: 'err', msg: hi ? 'कृपया कारण लिखें।' : 'Please enter a reason.' });
+      setModalError(hi ? 'कृपया कारण लिखें।' : 'Please enter a reason.');
       return;
     }
 
     setBusy(true);
+    setModalError(null);
     setFeedback(null);
     try {
       const actorName =
@@ -142,12 +169,11 @@ export const ClinicExpiryPage: React.FC<ClinicExpiryPageProps> = ({ lang, clinic
       } else {
         const qty = Number(actionQty);
         if (!Number.isFinite(qty) || qty <= 0 || qty > batch.quantity) {
-          setFeedback({
-            type: 'err',
-            msg: hi
+          setModalError(
+            hi
               ? `1 से ${batch.quantity} के बीच वैध मात्रा दर्ज करें।`
-              : `Enter a quantity between 1 and ${batch.quantity}.`,
-          });
+              : `Enter a quantity between 1 and ${batch.quantity}.`
+          );
           setBusy(false);
           return;
         }
@@ -177,9 +203,10 @@ export const ClinicExpiryPage: React.FC<ClinicExpiryPageProps> = ({ lang, clinic
               : `Recorded return of ${qty} unit(s) from batch ${batch.batchNumber}.`,
         });
       }
+      setModalError(null);
       setActionModal(null);
     } catch (err) {
-      setFeedback({ type: 'err', msg: classifyClinicError(err).message });
+      setModalError(classifyClinicError(err).message);
     } finally {
       setBusy(false);
     }
@@ -211,10 +238,10 @@ export const ClinicExpiryPage: React.FC<ClinicExpiryPageProps> = ({ lang, clinic
       {feedback && (
         <div
           role={feedback.type === 'err' ? 'alert' : 'status'}
-          className={`rounded-xl border p-3 flex items-center gap-2.5 text-sm ${
+          className={`rounded-xl border px-4 py-3 flex items-center gap-2.5 text-sm ${
             feedback.type === 'err'
-              ? 'border-[var(--fm-danger)]/35 bg-[var(--fm-danger)]/10 text-[var(--fm-danger)]'
-              : 'border-[var(--fm-accent)]/35 bg-[var(--fm-accent)]/10 text-[var(--fm-accent)]'
+              ? 'border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] text-[var(--fm-danger-fg)]'
+              : 'border-[var(--fm-success-border)] bg-[var(--fm-success-bg)] text-[var(--fm-success-fg)]'
           }`}
         >
           {feedback.type === 'err' ? (
@@ -223,7 +250,12 @@ export const ClinicExpiryPage: React.FC<ClinicExpiryPageProps> = ({ lang, clinic
             <CheckCircle2 className="w-4 h-4 shrink-0" />
           )}
           <span className="flex-1">{feedback.msg}</span>
-          <button type="button" onClick={() => setFeedback(null)} className="cursor-pointer">
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            aria-label={hi ? 'सूचना बंद करें' : 'Dismiss message'}
+            className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg hover:bg-[var(--fm-hover)] cursor-pointer shrink-0"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -233,58 +265,78 @@ export const ClinicExpiryPage: React.FC<ClinicExpiryPageProps> = ({ lang, clinic
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <button
           type="button"
+          aria-pressed={filter === 'expired'}
           onClick={() => setFilter('expired')}
-          className={`${CLINIC_CARD} p-4 text-left cursor-pointer ${filter === 'expired' ? 'border-[var(--fm-danger)]' : ''}`}
+          className={`${CLINIC_CARD} p-4 text-left transition-colors cursor-pointer ${
+            filter === 'expired'
+              ? 'border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] ring-1 ring-[var(--fm-danger-border)]'
+              : 'hover:bg-[var(--fm-surface-2)]'
+          }`}
         >
-          <p className="text-xs text-[var(--fm-muted)]">{hi ? 'समाप्त बैच' : 'Expired'}</p>
-          <p className="text-2xl font-semibold tabular-nums text-[var(--fm-danger)] mt-1">
+          <p className="text-xs font-medium text-[var(--fm-text-soft)]">{hi ? 'समाप्त बैच' : 'Expired'}</p>
+          <p className="font-display text-2xl font-semibold tabular-nums text-[var(--fm-danger-fg)] mt-1">
             {summary.expiredCount}
           </p>
-          <p className="text-xs text-[var(--fm-muted)] tabular-nums mt-0.5">
+          <p className="text-xs text-[var(--fm-text-soft)] tabular-nums mt-0.5">
             {summary.expiredValue > 0 ? formatInr(summary.expiredValue) : '—'}
           </p>
         </button>
 
         <button
           type="button"
+          aria-pressed={filter === 'expiring_soon'}
           onClick={() => setFilter('expiring_soon')}
-          className={`${CLINIC_CARD} p-4 text-left cursor-pointer ${filter === 'expiring_soon' ? 'border-[var(--fm-warn)]' : ''}`}
+          className={`${CLINIC_CARD} p-4 text-left transition-colors cursor-pointer ${
+            filter === 'expiring_soon'
+              ? 'border-[var(--fm-warn-border)] bg-[var(--fm-warn-bg)] ring-1 ring-[var(--fm-warn-border)]'
+              : 'hover:bg-[var(--fm-surface-2)]'
+          }`}
         >
-          <p className="text-xs text-[var(--fm-muted)]">
+          <p className="text-xs font-medium text-[var(--fm-text-soft)]">
             {hi ? `${expiryWindow} दिन में समाप्त` : `Expiring ≤ ${expiryWindow}d`}
           </p>
-          <p className="text-2xl font-semibold tabular-nums text-[var(--fm-warn)] mt-1">
+          <p className="font-display text-2xl font-semibold tabular-nums text-[var(--fm-warn-fg)] mt-1">
             {summary.expiringCount}
           </p>
-          <p className="text-xs text-[var(--fm-muted)] tabular-nums mt-0.5">
+          <p className="text-xs text-[var(--fm-text-soft)] tabular-nums mt-0.5">
             {summary.expiringValue > 0 ? formatInr(summary.expiringValue) : '—'}
           </p>
         </button>
 
         <button
           type="button"
+          aria-pressed={filter === 'quarantined'}
           onClick={() => setFilter('quarantined')}
-          className={`${CLINIC_CARD} p-4 text-left cursor-pointer ${filter === 'quarantined' ? 'border-[#D0B17B]' : ''}`}
+          className={`${CLINIC_CARD} p-4 text-left transition-colors cursor-pointer ${
+            filter === 'quarantined'
+              ? 'border-[var(--fm-warn-border)] bg-[var(--fm-warn-bg)] ring-1 ring-[var(--fm-warn-border)]'
+              : 'hover:bg-[var(--fm-surface-2)]'
+          }`}
         >
-          <p className="text-xs text-[var(--fm-muted)]">{hi ? 'पृथक (Quarantined)' : 'Quarantined'}</p>
-          <p className="text-2xl font-semibold tabular-nums text-[var(--fm-text)] mt-1">
+          <p className="text-xs font-medium text-[var(--fm-text-soft)]">{hi ? 'पृथक (Quarantined)' : 'Quarantined'}</p>
+          <p className="font-display text-2xl font-semibold tabular-nums text-[var(--fm-heading)] mt-1">
             {summary.quarantinedCount}
           </p>
-          <p className="text-xs text-[var(--fm-muted)] mt-0.5">
+          <p className="text-xs text-[var(--fm-text-soft)] mt-0.5">
             {hi ? 'समीक्षा लंबित' : 'Awaiting action'}
           </p>
         </button>
 
         <button
           type="button"
+          aria-pressed={filter === 'safe'}
           onClick={() => setFilter('safe')}
-          className={`${CLINIC_CARD} p-4 text-left cursor-pointer ${filter === 'safe' ? 'border-[var(--fm-accent)]' : ''}`}
+          className={`${CLINIC_CARD} p-4 text-left transition-colors cursor-pointer ${
+            filter === 'safe'
+              ? 'border-[var(--fm-success-border)] bg-[var(--fm-success-bg)] ring-1 ring-[var(--fm-success-border)]'
+              : 'hover:bg-[var(--fm-surface-2)]'
+          }`}
         >
-          <p className="text-xs text-[var(--fm-muted)]">{hi ? 'सुरक्षित बैच' : 'Safe'}</p>
-          <p className="text-2xl font-semibold tabular-nums text-[var(--fm-accent)] mt-1">
+          <p className="text-xs font-medium text-[var(--fm-text-soft)]">{hi ? 'सुरक्षित बैच' : 'Safe'}</p>
+          <p className="font-display text-2xl font-semibold tabular-nums text-[var(--fm-success-fg)] mt-1">
             {summary.safeCount}
           </p>
-          <p className="text-xs text-[var(--fm-muted)] tabular-nums mt-0.5">
+          <p className="text-xs text-[var(--fm-text-soft)] tabular-nums mt-0.5">
             {summary.safeValue > 0 ? formatInr(summary.safeValue) : '—'}
           </p>
         </button>
@@ -292,7 +344,7 @@ export const ClinicExpiryPage: React.FC<ClinicExpiryPageProps> = ({ lang, clinic
 
       {/* Filters */}
       <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label={hi ? 'एक्सपायरी स्थिति फ़िल्टर' : 'Filter by expiry status'}>
           {(
             [
               ['attention', hi ? 'ध्यान आवश्यक' : 'Needs attention'],
@@ -307,11 +359,12 @@ export const ClinicExpiryPage: React.FC<ClinicExpiryPageProps> = ({ lang, clinic
             <button
               key={key}
               type="button"
+              aria-pressed={filter === key}
               onClick={() => setFilter(key)}
-              className={`min-h-[34px] px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+              className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                 filter === key
-                  ? 'bg-[var(--fm-accent)] text-[#FFFCF6]'
-                  : 'border border-[var(--fm-border)] bg-[var(--fm-surface)] text-[var(--fm-text-soft)] hover:bg-[var(--fm-surface-2)]'
+                  ? 'bg-[var(--fm-primary-bg)] hover:bg-[var(--fm-primary-hover)] text-[var(--fm-primary-fg)] border border-transparent'
+                  : 'border border-[var(--fm-border-strong)] bg-[var(--fm-surface)] text-[var(--fm-text)] hover:bg-[var(--fm-hover)]'
               }`}
             >
               {label}
@@ -320,9 +373,10 @@ export const ClinicExpiryPage: React.FC<ClinicExpiryPageProps> = ({ lang, clinic
         </div>
 
         <div className="relative sm:w-64">
-          <Search className="w-4 h-4 text-[var(--fm-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-[var(--fm-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
+            aria-label={hi ? 'दवा या बैच खोजें' : 'Search medicine or batch'}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={hi ? 'दवा या बैच खोजें…' : 'Search medicine or batch…'}
@@ -353,7 +407,7 @@ export const ClinicExpiryPage: React.FC<ClinicExpiryPageProps> = ({ lang, clinic
           <div className="overflow-x-auto">
             <table className="w-full border-collapse">
               <thead>
-                <tr className="bg-[var(--fm-surface-2)]/60">
+                <tr className="bg-[var(--fm-surface-alt)]">
                   <th className={CLINIC_TABLE_TH}>{hi ? 'दवा / बैच' : 'Medicine & batch'}</th>
                   <th className={CLINIC_TABLE_TH}>{hi ? 'एक्सपायरी' : 'Expiry'}</th>
                   <th className={CLINIC_TABLE_TH}>{hi ? 'मात्रा' : 'Qty'}</th>
@@ -366,7 +420,7 @@ export const ClinicExpiryPage: React.FC<ClinicExpiryPageProps> = ({ lang, clinic
                 {filtered.map(({ batch, bucket, daysLeft, estValue }) => {
                   const lockedByRule = batch.status === 'expired';
                   return (
-                    <tr key={batch.id} className="hover:bg-[var(--fm-surface-2)]/40 transition-colors">
+                    <tr key={batch.id} className="hover:bg-[var(--fm-surface-2)] transition-colors">
                       <td className={CLINIC_TABLE_TD}>
                         <p className="font-medium text-[var(--fm-text)]">{batch.brandName}</p>
                         <p className="text-xs text-[var(--fm-muted)] font-mono">
@@ -419,17 +473,17 @@ export const ClinicExpiryPage: React.FC<ClinicExpiryPageProps> = ({ lang, clinic
                                 <button
                                   type="button"
                                   onClick={() => openAction(batch, 'quarantine')}
-                                  className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-lg border border-[var(--fm-border)] bg-[var(--fm-surface)] hover:bg-[var(--fm-surface-2)] text-xs font-medium cursor-pointer"
+                                  className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-lg border border-[var(--fm-border-strong)] bg-[var(--fm-surface)] hover:bg-[var(--fm-hover)] text-xs font-medium text-[var(--fm-text)] cursor-pointer transition-colors"
                                   title={hi ? 'पृथक करें' : 'Quarantine'}
                                 >
-                                  <ShieldAlert className="w-3.5 h-3.5 text-[var(--fm-warn)]" />
+                                  <ShieldAlert className="w-3.5 h-3.5 text-[var(--fm-warn-fg)]" />
                                   {hi ? 'पृथक' : 'Quarantine'}
                                 </button>
                               )}
                               <button
                                 type="button"
                                 onClick={() => openAction(batch, 'return')}
-                                className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-lg border border-[var(--fm-border)] bg-[var(--fm-surface)] hover:bg-[var(--fm-surface-2)] text-xs font-medium cursor-pointer"
+                                className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-lg border border-[var(--fm-border-strong)] bg-[var(--fm-surface)] hover:bg-[var(--fm-hover)] text-xs font-medium text-[var(--fm-text)] cursor-pointer transition-colors"
                                 title={hi ? 'आपूर्तिकर्ता वापसी' : 'Return'}
                               >
                                 <Undo2 className="w-3.5 h-3.5 text-[var(--fm-accent)]" />
@@ -438,7 +492,7 @@ export const ClinicExpiryPage: React.FC<ClinicExpiryPageProps> = ({ lang, clinic
                               <button
                                 type="button"
                                 onClick={() => openAction(batch, 'writeoff')}
-                                className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-lg border border-[var(--fm-danger)]/35 bg-[var(--fm-danger)]/10 hover:bg-[var(--fm-danger)]/15 text-xs font-medium text-[var(--fm-danger)] cursor-pointer"
+                                className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-lg border border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] hover:brightness-95 dark:hover:brightness-110 text-xs font-medium text-[var(--fm-danger-fg)] cursor-pointer transition-all"
                                 title={hi ? 'राइट-ऑफ' : 'Write off'}
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -446,7 +500,7 @@ export const ClinicExpiryPage: React.FC<ClinicExpiryPageProps> = ({ lang, clinic
                               </button>
                             </div>
                           ) : lockedByRule ? (
-                            <span className="text-[11px] text-[var(--fm-muted)]">
+                            <span className="inline-flex items-center px-2 py-1 rounded-md border border-[var(--fm-border)] bg-[var(--fm-surface-alt)] text-[11px] font-medium text-[var(--fm-text-soft)]">
                               {hi ? 'लॉक्ड (समाप्त)' : 'Locked (expired)'}
                             </span>
                           ) : (
@@ -466,14 +520,24 @@ export const ClinicExpiryPage: React.FC<ClinicExpiryPageProps> = ({ lang, clinic
       {/* Explicit confirmation modal */}
       {actionModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[60] bg-[var(--fm-overlay)] flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
+          aria-labelledby="expiry-action-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !busy) {
+              setActionModal(null);
+              setModalError(null);
+            }
+          }}
         >
-          <form onSubmit={confirmAction} className={`${CLINIC_CARD} w-full max-w-md p-6 space-y-4`}>
+          <form
+            onSubmit={confirmAction}
+            className={`${CLINIC_CARD} fm-modal-in w-full max-w-md p-5 sm:p-6 space-y-4 bg-[var(--fm-surface-elevated)]`}
+          >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 className="text-lg font-semibold text-[var(--fm-text)]">
+                <h2 id="expiry-action-modal-title" className="text-lg font-semibold text-[var(--fm-heading)]">
                   {actionModal.action === 'quarantine'
                     ? hi
                       ? 'बैच को पृथक करने की पुष्टि करें'
@@ -486,18 +550,33 @@ export const ClinicExpiryPage: React.FC<ClinicExpiryPageProps> = ({ lang, clinic
                     ? 'आपूर्तिकर्ता वापसी की पुष्टि करें'
                     : 'Confirm supplier return'}
                 </h2>
-                <p className="text-xs text-[var(--fm-muted)] mt-0.5">
+                <p className="text-xs text-[var(--fm-text-soft)] mt-0.5">
                   {actionModal.batch.brandName} · Batch {actionModal.batch.batchNumber} ({actionModal.batch.quantity} units)
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setActionModal(null)}
-                className="p-1 rounded-lg hover:bg-[var(--fm-surface-2)] cursor-pointer"
+                disabled={busy}
+                aria-label={hi ? 'मोडल बंद करें' : 'Close dialog'}
+                onClick={() => {
+                  setActionModal(null);
+                  setModalError(null);
+                }}
+                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-[var(--fm-text-soft)] hover:bg-[var(--fm-hover)] cursor-pointer disabled:opacity-50"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {modalError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] px-3.5 py-2.5 flex items-start gap-2 text-sm text-[var(--fm-danger-fg)]"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span className="flex-1">{modalError}</span>
+              </div>
+            )}
 
             {actionModal.action !== 'quarantine' && (
               <div>
@@ -505,13 +584,17 @@ export const ClinicExpiryPage: React.FC<ClinicExpiryPageProps> = ({ lang, clinic
                   {hi ? `मात्रा (अधिकतम ${actionModal.batch.quantity})` : `Quantity (max ${actionModal.batch.quantity})`}
                 </label>
                 <input
+                  ref={qtyRef}
                   id="expiry-action-qty"
                   type="number"
                   min={1}
                   max={actionModal.batch.quantity}
                   required
                   value={actionQty}
-                  onChange={(e) => setActionQty(e.target.value)}
+                  onChange={(e) => {
+                    setActionQty(e.target.value);
+                    if (modalError) setModalError(null);
+                  }}
                   className={`${CLINIC_INPUT} tabular-nums`}
                 />
               </div>
@@ -522,20 +605,28 @@ export const ClinicExpiryPage: React.FC<ClinicExpiryPageProps> = ({ lang, clinic
                 {hi ? 'कारण / टिप्पणी (ऑडिट लॉग में सहेजा जाएगा)' : 'Reason / audit note'}
               </label>
               <textarea
+                ref={reasonRef}
                 id="expiry-action-reason"
                 rows={3}
                 maxLength={240}
                 required
                 value={actionReason}
-                onChange={(e) => setActionReason(e.target.value)}
+                onChange={(e) => {
+                  setActionReason(e.target.value);
+                  if (modalError) setModalError(null);
+                }}
                 className={CLINIC_INPUT}
               />
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setActionModal(null)}
+                disabled={busy}
+                onClick={() => {
+                  setActionModal(null);
+                  setModalError(null);
+                }}
                 className={CLINIC_BTN_SECONDARY}
               >
                 {hi ? 'रद्द करें' : 'Cancel'}

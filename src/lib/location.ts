@@ -119,17 +119,38 @@ export function calculateDistanceKm(
   return EARTH_RADIUS_KM * c;
 }
 
-export function formatDistance(distanceKm: number | null, lang: Language): string {
+export const DISTANCE_DISCLAIMER = {
+  en: 'Approximate straight-line distance from locality reference coordinates — not road distance or ETA.',
+  hi: 'इलाके के संदर्भ निर्देशांकों से अनुमानित सीधी दूरी — सड़क दूरी या यात्रा समय (ETA) नहीं।',
+} as const;
+
+export function matchesMaxDistanceKm(
+  distanceKm: number | null,
+  maxDistanceKm: number | null
+): boolean {
+  if (maxDistanceKm === null || !Number.isFinite(maxDistanceKm) || maxDistanceKm <= 0) {
+    return true;
+  }
+  if (distanceKm === null || !Number.isFinite(distanceKm) || distanceKm < 0) {
+    return false;
+  }
+  return distanceKm <= maxDistanceKm;
+}
+
+export function formatDistance(
+  distanceKm: number | null,
+  lang: Language,
+  options?: { includeApproxLabel?: boolean }
+): string {
   const hi = lang === 'hi';
   if (distanceKm === null || !Number.isFinite(distanceKm) || distanceKm < 0) {
     return hi ? 'दूरी उपलब्ध नहीं' : 'Distance unavailable';
   }
-  if (distanceKm < 1) {
-    const meters = Math.round(distanceKm * 1000);
-    return hi ? `${meters} मी.` : `${meters} m`;
+  const rounded = distanceKm.toFixed(1);
+  if (options?.includeApproxLabel === false) {
+    return hi ? `~${rounded} किमी` : `~${rounded} km`;
   }
-  const rounded = distanceKm < 10 ? distanceKm.toFixed(1) : Math.round(distanceKm).toString();
-  return hi ? `${rounded} किमी` : `${rounded} km`;
+  return hi ? `~${rounded} किमी (अनुमानित)` : `~${rounded} km approx.`;
 }
 
 export function normalizePinCode(value: string): string {

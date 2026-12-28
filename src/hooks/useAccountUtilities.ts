@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  DEMO_PHARMACIES,
+  DEMO_PHARMACY_STAFF,
+  DEMO_REGION,
+  normalizePrimaryDemoFileName,
+} from '../lib/demoEcosystem';
 import { daysUntil } from '../lib/demoStore';
+import { normalizeFontScale } from './useTheme';
 import type {
   ExtendedAccountState,
   NotificationItem,
@@ -16,57 +23,64 @@ import type {
 } from '../types/fairmeds';
 
 const STORAGE_PREFIX = 'fairmeds_account_ext_v1_';
+const DEMO_ACCOUNT_EXT_KEY = `${STORAGE_PREFIX}demo`;
+const DEMO_ACCOUNT_RESET_EVENT = 'fairmeds:demo-account-reset';
+
+/**
+ * Resets ONLY the demo account extension record (`fairmeds_account_ext_v1_demo`)
+ * and notifies any mounted preview account hook to reload defaults.
+ * Never touches live user account extension keys (`fairmeds_account_ext_v1_<realUid>`).
+ */
+export function resetDemoAccountExtension(): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(DEMO_ACCOUNT_EXT_KEY);
+      window.dispatchEvent(new CustomEvent(DEMO_ACCOUNT_RESET_EVENT));
+    }
+  } catch {
+    // Ignore restricted storage errors.
+  }
+}
 
 function createDefaultExtendedState(
   pharmacy: PharmacyProfile,
   userEmail?: string | null,
-  userDisplayName?: string | null
+  userDisplayName?: string | null,
+  isDemoUser = false
 ): ExtendedAccountState {
+  const demoStore = DEMO_PHARMACIES[0];
+  const ownerStaff = DEMO_PHARMACY_STAFF[0];
   return {
-    ownerName: userDisplayName || 'Rajesh Sharma',
-    email: userEmail || 'rajesh@sharmamedical.in',
-    state: 'Maharashtra',
-    pinCode: '411038',
+    ownerName: userDisplayName || (isDemoUser ? ownerStaff.name : ''),
+    email: userEmail || (isDemoUser ? ownerStaff.email : ''),
+    state: isDemoUser ? DEMO_REGION.state : '',
+    pinCode: isDemoUser ? demoStore.pinCode : '',
     pharmacyType: 'Retail Pharmacy',
     licenceType: 'Form 20 & 21 Retail Drug Licence',
     licenceValidity: '2028-03-31',
-    licenceFileName: 'Form20_21_SharmaMedical.pdf',
+    licenceFileName: isDemoUser ? 'DEMO_Form20_21_SwastikaPharmacy.pdf' : '',
     licenceStatus: pharmacy.drugLicenceNo ? 'verified' : 'incomplete',
     gstApplicable: Boolean(pharmacy.gstin && pharmacy.gstin !== 'EXEMPT'),
-    gstFileName: 'GST_Certificate_SharmaMedical.pdf',
+    gstFileName: isDemoUser ? 'DEMO_GST_SwastikaPharmacy.pdf' : '',
     gstStatus: pharmacy.gstin ? 'verified' : 'incomplete',
     registrationStep: 1,
     registrationStatus:
       pharmacy.drugLicenceNo && pharmacy.name ? 'verified' : 'draft',
-    staff: [
-      {
-        id: 'staff-owner',
-        name: userDisplayName || 'Rajesh Sharma',
-        phone: pharmacy.phone || '+91 98220 44112',
-        email: userEmail || 'rajesh@sharmamedical.in',
-        role: 'owner',
-        active: true,
-        addedAt: '2025-01-12',
-      },
-      {
-        id: 'staff-pharm-1',
-        name: 'Ananya Kulkarni',
-        phone: '+91 98225 18402',
-        email: 'ananya.k@sharmamedical.in',
-        role: 'pharmacist',
-        active: true,
-        addedAt: '2025-03-04',
-      },
-      {
-        id: 'staff-inv-1',
-        name: 'Suresh Jadhav',
-        phone: '+91 97640 33019',
-        email: 'suresh.inv@sharmamedical.in',
-        role: 'inventory_manager',
-        active: true,
-        addedAt: '2025-06-18',
-      },
-    ],
+    staff: isDemoUser
+      ? DEMO_PHARMACY_STAFF.map((member) => ({ ...member }))
+      : userDisplayName || userEmail
+      ? [
+          {
+            id: 'staff-owner',
+            name: userDisplayName || 'Owner',
+            phone: pharmacy.phone || '',
+            email: userEmail || '',
+            role: 'owner',
+            active: true,
+            addedAt: new Date().toISOString().slice(0, 10),
+          },
+        ]
+      : [],
     notifPrefs: {
       stock: true,
       inventory: true,
@@ -75,7 +89,7 @@ function createDefaultExtendedState(
     },
     readNotificationIds: [],
     largeTextMode: false,
-    fontScale: 'default',
+    fontScale: 'md',
     reduceMotionMode: false,
   };
 }
@@ -105,40 +119,66 @@ export function useAccountUtilities(params: {
     supplierOrders,
   } = params;
 
+  const isDemoUser = !uid || uid === 'demo_pharmacy';
   const storageKey = `${STORAGE_PREFIX}${uid || 'demo'}`;
 
+  const parseStoredExt = (
+    raw: string,
+    defaults: ExtendedAccountState
+  ): ExtendedAccountState => {
+    const parsed = JSON.parse(raw) as Partial<ExtendedAccountState>;
+    const merged: ExtendedAccountState = {
+      ...defaults,
+      ...parsed,
+      fontScale: normalizeFontScale(parsed.fontScale, parsed.largeTextMode),
+    };
+    if (!isDemoUser) return merged;
+    return {
+      ...merged,
+      licenceFileName: normalizePrimaryDemoFileName(merged.licenceFileName),
+      gstFileName: normalizePrimaryDemoFileName(merged.gstFileName),
+    };
+  };
+
   const [ext, setExt] = useState<ExtendedAccountState>(() => {
+    const defaults = createDefaultExtendedState(pharmacy, userEmail, userDisplayName, isDemoUser);
     try {
       const raw = localStorage.getItem(storageKey);
       if (raw) {
-        return {
-          ...createDefaultExtendedState(pharmacy, userEmail, userDisplayName),
-          ...(JSON.parse(raw) as Partial<ExtendedAccountState>),
-        };
+        return parseStoredExt(raw, defaults);
       }
     } catch {
       // fallback to defaults
     }
-    return createDefaultExtendedState(pharmacy, userEmail, userDisplayName);
+    return defaults;
   });
 
   // Reload if signed-in uid changes
   useEffect(() => {
+    const defaults = createDefaultExtendedState(pharmacy, userEmail, userDisplayName, isDemoUser);
     try {
       const raw = localStorage.getItem(storageKey);
       if (raw) {
-        setExt({
-          ...createDefaultExtendedState(pharmacy, userEmail, userDisplayName),
-          ...(JSON.parse(raw) as Partial<ExtendedAccountState>),
-        });
+        setExt(parseStoredExt(raw, defaults));
       } else {
-        setExt(createDefaultExtendedState(pharmacy, userEmail, userDisplayName));
+        setExt(defaults);
       }
     } catch {
-      setExt(createDefaultExtendedState(pharmacy, userEmail, userDisplayName));
+      setExt(defaults);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storageKey]);
+
+  // Reset mounted demo account state when Pharmacy demo reset runs (never affects live UID keys).
+  useEffect(() => {
+    if (!isDemoUser || typeof window === 'undefined') return;
+    const onDemoReset = () => {
+      setExt(createDefaultExtendedState(pharmacy, userEmail, userDisplayName, true));
+    };
+    window.addEventListener(DEMO_ACCOUNT_RESET_EVENT, onDemoReset);
+    return () => window.removeEventListener(DEMO_ACCOUNT_RESET_EVENT, onDemoReset);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isDemoUser]);
 
   // Persist to localStorage
   useEffect(() => {

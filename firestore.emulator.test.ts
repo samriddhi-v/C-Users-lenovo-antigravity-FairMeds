@@ -48,6 +48,16 @@ const NURSE_NO_DISPENSE_UID = 'nurse_no_dispense_uid';
 const STAFF_UID = 'staff_uid';
 const INACTIVE_UID = 'inactive_uid';
 const ADMIN_UID = 'admin_uid';
+const FIRST_TIME_UID = 'first_time_uid';
+const DRAFT_OWNER_UID = 'draft_owner_uid';
+const VERIFIED_OWNER_UID = 'verified_owner_uid';
+const BOOT_INACTIVE_UID = 'boot_inactive_uid';
+const BOOT_BAD_ROLE_UID = 'boot_bad_role_uid';
+const BOOT_NO_MANAGE_MEMBERS_UID = 'boot_no_manage_members_uid';
+const BOOT_NO_MANAGE_CLINIC_UID = 'boot_no_manage_clinic_uid';
+const DOC_OVERPERM_UID = 'doc_overperm_uid';
+const NURSE_OVERPERM_UID = 'nurse_overperm_uid';
+const STAFF_PERM_UID = 'staff_perm_uid';
 
 const ALL_PERMS = [
   'manage_clinic',
@@ -444,6 +454,104 @@ async function seedClinicFixtures(testEnv: RulesTestEnvironment) {
       performedByName: 'Owner',
       createdAt: serverTimestamp(),
     });
+
+    // Dedicated fixtures for Phase C1 high-priority security validation
+    await setDoc(
+      doc(db, `clinics/${DRAFT_OWNER_UID}`),
+      clinicPayload(DRAFT_OWNER_UID, { registrationStatus: 'draft' })
+    );
+    await setDoc(
+      doc(db, `clinics/${DRAFT_OWNER_UID}/members/${DRAFT_OWNER_UID}`),
+      memberPayload(DRAFT_OWNER_UID, DRAFT_OWNER_UID, 'owner', ALL_PERMS)
+    );
+    await setDoc(
+      doc(db, `clinics/${VERIFIED_OWNER_UID}`),
+      clinicPayload(VERIFIED_OWNER_UID, { registrationStatus: 'verified' })
+    );
+    await setDoc(
+      doc(db, `clinics/${VERIFIED_OWNER_UID}/members/${VERIFIED_OWNER_UID}`),
+      memberPayload(VERIFIED_OWNER_UID, VERIFIED_OWNER_UID, 'owner', ALL_PERMS)
+    );
+    await setDoc(
+      doc(db, `clinics/${OWNER_UID}/members/${DOC_OVERPERM_UID}`),
+      memberPayload(OWNER_UID, DOC_OVERPERM_UID, 'doctor', [
+        'view_inventory',
+        'manage_inventory',
+        'manage_orders',
+      ])
+    );
+    await setDoc(
+      doc(db, `clinics/${OWNER_UID}/members/${NURSE_OVERPERM_UID}`),
+      memberPayload(OWNER_UID, NURSE_OVERPERM_UID, 'nurse', [
+        'view_inventory',
+        'manage_inventory',
+        'manage_orders',
+        'dispense_stock',
+      ])
+    );
+    await setDoc(
+      doc(db, `clinics/${OWNER_UID}/members/${STAFF_PERM_UID}`),
+      memberPayload(OWNER_UID, STAFF_PERM_UID, 'staff', [
+        'view_inventory',
+        'manage_inventory',
+        'manage_orders',
+      ])
+    );
+    await setDoc(doc(db, `clinics/${OWNER_UID}/requirements/req_by_inactive`), {
+      clinicId: OWNER_UID,
+      ownerId: OWNER_UID,
+      medicineName: 'Pantop 40',
+      unit: 'strip',
+      department: 'OPD',
+      requestedQty: 5,
+      urgency: 'routine',
+      status: 'submitted',
+      requestedByUid: INACTIVE_UID,
+      requestedByName: 'Former Staff',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(db, `clinics/${OWNER_UID}/requirements/req_approved`), {
+      clinicId: OWNER_UID,
+      ownerId: OWNER_UID,
+      medicineName: 'Cetirizine 10',
+      unit: 'strip',
+      department: 'OPD',
+      requestedQty: 15,
+      approvedQty: 15,
+      urgency: 'routine',
+      status: 'approved',
+      requestedByUid: DOCTOR_UID,
+      requestedByName: 'Dr. Test',
+      approvedByUid: OWNER_UID,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await setDoc(
+      doc(db, `clinics/${OWNER_UID}/supplierOrders/po_partial`),
+      orderPayload(OWNER_UID, OWNER_UID, {
+        status: 'partially_received',
+        totalOrderedQty: 20,
+        totalReceivedQty: 5,
+        receivedByUid: PHARM_UID,
+      })
+    );
+    await setDoc(
+      doc(db, `clinics/${OWNER_UID}/supplierOrders/po_partial/lineItems/line_1`),
+      lineItemPayload(OWNER_UID, 'po_partial', 'line_1', { orderedQty: 20, receivedQty: 5 })
+    );
+    await setDoc(
+      doc(db, `clinics/${OWNER_UID}/supplierOrders/po_cancelled/lineItems/line_1`),
+      lineItemPayload(OWNER_UID, 'po_cancelled', 'line_1', { orderedQty: 10, receivedQty: 0 })
+    );
+    await setDoc(
+      doc(db, `clinics/${OWNER_UID}/supplierOrders/po_edit_draft`),
+      orderPayload(OWNER_UID, OWNER_UID, { status: 'draft', totalOrderedQty: 10, lineItemCount: 1 })
+    );
+    await setDoc(
+      doc(db, `clinics/${OWNER_UID}/supplierOrders/po_edit_draft/lineItems/line_1`),
+      lineItemPayload(OWNER_UID, 'po_edit_draft', 'line_1', { orderedQty: 10, receivedQty: 0 })
+    );
   });
 }
 
@@ -500,6 +608,36 @@ async function run() {
       .firestore();
     const admin = testEnv
       .authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true })
+      .firestore();
+    const firstTime = testEnv
+      .authenticatedContext(FIRST_TIME_UID, { email: 'first@clinic.in', email_verified: true })
+      .firestore();
+    const draftOwner = testEnv
+      .authenticatedContext(DRAFT_OWNER_UID, { email: 'downer@clinic.in', email_verified: true })
+      .firestore();
+    const verifiedOwner = testEnv
+      .authenticatedContext(VERIFIED_OWNER_UID, { email: 'vowner@clinic.in', email_verified: true })
+      .firestore();
+    const bootInactive = testEnv
+      .authenticatedContext(BOOT_INACTIVE_UID, { email: 'b1@clinic.in', email_verified: true })
+      .firestore();
+    const bootBadRole = testEnv
+      .authenticatedContext(BOOT_BAD_ROLE_UID, { email: 'b2@clinic.in', email_verified: true })
+      .firestore();
+    const bootNoManageMembers = testEnv
+      .authenticatedContext(BOOT_NO_MANAGE_MEMBERS_UID, { email: 'b3@clinic.in', email_verified: true })
+      .firestore();
+    const bootNoManageClinic = testEnv
+      .authenticatedContext(BOOT_NO_MANAGE_CLINIC_UID, { email: 'b4@clinic.in', email_verified: true })
+      .firestore();
+    const docOverperm = testEnv
+      .authenticatedContext(DOC_OVERPERM_UID, { email: 'docop@clinic.in', email_verified: true })
+      .firestore();
+    const nurseOverperm = testEnv
+      .authenticatedContext(NURSE_OVERPERM_UID, { email: 'nurseop@clinic.in', email_verified: true })
+      .firestore();
+    const staffPerm = testEnv
+      .authenticatedContext(STAFF_PERM_UID, { email: 'staffp@clinic.in', email_verified: true })
       .firestore();
 
     console.log('\n--- Pharmacy DIRTY_DOZEN_CASES ---');
@@ -1060,6 +1198,533 @@ async function run() {
       );
       await assertSucceeds(
         setDoc(doc(owner, `clinics/${OWNER_UID}/batches/b_2000_leap`), batchPayload(OWNER_UID, { expiryDate: '2000-02-29' }))
+      );
+    });
+
+    console.log('\n--- Phase C1 High-Priority Security Validation Cases ---');
+    await check('HP-01 First-time owner can read nonexistent own clinic profile and member doc', async () => {
+      await assertSucceeds(getDoc(doc(firstTime, `clinics/${FIRST_TIME_UID}`)));
+      await assertSucceeds(getDoc(doc(firstTime, `clinics/${FIRST_TIME_UID}/members/${FIRST_TIME_UID}`)));
+      await assertFails(getDoc(doc(firstTime, `clinics/${OWNER_UID}`)));
+    });
+    await check('HP-02 Valid Clinic owner profile update allowed (draft -> submitted)', () =>
+      assertSucceeds(
+        updateDoc(doc(draftOwner, `clinics/${DRAFT_OWNER_UID}`), {
+          name: 'FairMeds Care Clinic Updated',
+          city: 'Mumbai',
+          registrationStatus: 'submitted',
+          updatedAt: serverTimestamp(),
+        })
+      )
+    );
+    await check('HP-03 Clinic owner cannot downgrade a verified profile', async () => {
+      await assertFails(
+        updateDoc(doc(verifiedOwner, `clinics/${VERIFIED_OWNER_UID}`), {
+          registrationStatus: 'submitted',
+          updatedAt: serverTimestamp(),
+        })
+      );
+      await assertFails(
+        updateDoc(doc(verifiedOwner, `clinics/${VERIFIED_OWNER_UID}`), {
+          registrationStatus: 'draft',
+          updatedAt: serverTimestamp(),
+        })
+      );
+      await assertSucceeds(
+        updateDoc(doc(verifiedOwner, `clinics/${VERIFIED_OWNER_UID}`), {
+          phone: '9123456789',
+          updatedAt: serverTimestamp(),
+        })
+      );
+    });
+    await check('HP-04 Atomic owner bootstrap rejects inactive, wrong role, or missing required perms', async () => {
+      const inactiveBatch = writeBatch(bootInactive);
+      inactiveBatch.set(doc(bootInactive, `clinics/${BOOT_INACTIVE_UID}`), clinicPayload(BOOT_INACTIVE_UID));
+      inactiveBatch.set(
+        doc(bootInactive, `clinics/${BOOT_INACTIVE_UID}/members/${BOOT_INACTIVE_UID}`),
+        memberPayload(BOOT_INACTIVE_UID, BOOT_INACTIVE_UID, 'owner', ALL_PERMS, { active: false })
+      );
+      await assertFails(inactiveBatch.commit());
+
+      const badRoleBatch = writeBatch(bootBadRole);
+      badRoleBatch.set(doc(bootBadRole, `clinics/${BOOT_BAD_ROLE_UID}`), clinicPayload(BOOT_BAD_ROLE_UID));
+      badRoleBatch.set(
+        doc(bootBadRole, `clinics/${BOOT_BAD_ROLE_UID}/members/${BOOT_BAD_ROLE_UID}`),
+        memberPayload(BOOT_BAD_ROLE_UID, BOOT_BAD_ROLE_UID, 'pharmacist', ALL_PERMS)
+      );
+      await assertFails(badRoleBatch.commit());
+
+      const noManageMembersBatch = writeBatch(bootNoManageMembers);
+      noManageMembersBatch.set(
+        doc(bootNoManageMembers, `clinics/${BOOT_NO_MANAGE_MEMBERS_UID}`),
+        clinicPayload(BOOT_NO_MANAGE_MEMBERS_UID)
+      );
+      noManageMembersBatch.set(
+        doc(bootNoManageMembers, `clinics/${BOOT_NO_MANAGE_MEMBERS_UID}/members/${BOOT_NO_MANAGE_MEMBERS_UID}`),
+        memberPayload(
+          BOOT_NO_MANAGE_MEMBERS_UID,
+          BOOT_NO_MANAGE_MEMBERS_UID,
+          'owner',
+          ALL_PERMS.filter((p) => p !== 'manage_members')
+        )
+      );
+      await assertFails(noManageMembersBatch.commit());
+
+      const noManageClinicBatch = writeBatch(bootNoManageClinic);
+      noManageClinicBatch.set(
+        doc(bootNoManageClinic, `clinics/${BOOT_NO_MANAGE_CLINIC_UID}`),
+        clinicPayload(BOOT_NO_MANAGE_CLINIC_UID)
+      );
+      noManageClinicBatch.set(
+        doc(bootNoManageClinic, `clinics/${BOOT_NO_MANAGE_CLINIC_UID}/members/${BOOT_NO_MANAGE_CLINIC_UID}`),
+        memberPayload(
+          BOOT_NO_MANAGE_CLINIC_UID,
+          BOOT_NO_MANAGE_CLINIC_UID,
+          'owner',
+          ALL_PERMS.filter((p) => p !== 'manage_clinic')
+        )
+      );
+      await assertFails(noManageClinicBatch.commit());
+    });
+    await check('HP-05 Cross-clinic access denied for members, requirements, stockLogs, and supplierOrders', async () => {
+      await assertFails(getDoc(doc(otherOwner, `clinics/${OWNER_UID}/members/${OWNER_UID}`)));
+      await assertFails(getDocs(query(collection(otherOwner, `clinics/${OWNER_UID}/members`))));
+      await assertFails(
+        setDoc(
+          doc(otherOwner, `clinics/${OWNER_UID}/members/injected_uid`),
+          memberPayload(OWNER_UID, 'injected_uid', 'staff', ['view_inventory'])
+        )
+      );
+
+      await assertFails(getDoc(doc(otherOwner, `clinics/${OWNER_UID}/requirements/req_draft`)));
+      await assertFails(
+        getDocs(query(collection(otherOwner, `clinics/${OWNER_UID}/requirements`), where('clinicId', '==', OWNER_UID)))
+      );
+      await assertFails(
+        setDoc(doc(otherOwner, `clinics/${OWNER_UID}/requirements/req_cross`), {
+          clinicId: OWNER_UID,
+          ownerId: OWNER_UID,
+          medicineName: 'Dolo 650',
+          unit: 'strip',
+          department: 'OPD',
+          requestedQty: 5,
+          urgency: 'routine',
+          status: 'draft',
+          requestedByUid: OTHER_OWNER_UID,
+          requestedByName: 'Outsider',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        })
+      );
+
+      await assertFails(getDoc(doc(otherOwner, `clinics/${OWNER_UID}/stockLogs/log_1`)));
+      await assertFails(
+        getDocs(query(collection(otherOwner, `clinics/${OWNER_UID}/stockLogs`), where('clinicId', '==', OWNER_UID)))
+      );
+      await assertFails(
+        setDoc(doc(otherOwner, `clinics/${OWNER_UID}/stockLogs/log_cross`), {
+          clinicId: OWNER_UID,
+          ownerId: OWNER_UID,
+          medicineId: 'med_1',
+          brandName: 'Dolo 650',
+          batchNumber: 'B1',
+          actionType: 'receive',
+          deltaQty: 5,
+          reason: 'cross-clinic',
+          performedByUid: OTHER_OWNER_UID,
+          performedByName: 'Outsider',
+          createdAt: serverTimestamp(),
+        })
+      );
+
+      await assertFails(getDoc(doc(otherOwner, `clinics/${OWNER_UID}/supplierOrders/po_ordered`)));
+      await assertFails(
+        getDocs(
+          query(collection(otherOwner, `clinics/${OWNER_UID}/supplierOrders`), where('clinicId', '==', OWNER_UID))
+        )
+      );
+      await assertFails(
+        setDoc(doc(otherOwner, `clinics/${OWNER_UID}/supplierOrders/po_cross`), orderPayload(OWNER_UID, OTHER_OWNER_UID))
+      );
+    });
+    await check('HP-06 Deactivated members cannot access Clinic profile or requirements', async () => {
+      await assertFails(getDoc(doc(inactive, `clinics/${OWNER_UID}`)));
+      await assertFails(getDoc(doc(inactive, `clinics/${OWNER_UID}/requirements/req_draft`)));
+      await assertFails(getDoc(doc(inactive, `clinics/${OWNER_UID}/requirements/req_by_inactive`)));
+      await assertFails(
+        getDocs(
+          query(
+            collection(inactive, `clinics/${OWNER_UID}/requirements`),
+            where('clinicId', '==', OWNER_UID),
+            where('requestedByUid', '==', INACTIVE_UID)
+          )
+        )
+      );
+    });
+    await check('HP-07 Doctors and nurses cannot manage inventory/orders even with assigned permissions', async () => {
+      for (const [label, ctx] of [
+        ['doctor', docOverperm],
+        ['nurse', nurseOverperm],
+      ] as const) {
+        await assertFails(
+          setDoc(doc(ctx, `clinics/${OWNER_UID}/batches/b_${label}_denied`), batchPayload(OWNER_UID))
+        );
+        await assertFails(
+          updateDoc(doc(ctx, `clinics/${OWNER_UID}/batches/b_1`), {
+            supplierName: 'Unauthorized Edit',
+            updatedAt: serverTimestamp(),
+          })
+        );
+        await assertFails(
+          setDoc(doc(ctx, `clinics/${OWNER_UID}/stockLogs/log_${label}_recv`), {
+            clinicId: OWNER_UID,
+            ownerId: OWNER_UID,
+            medicineId: 'med_1',
+            brandName: 'Dolo 650',
+            batchNumber: 'B1',
+            actionType: 'receive',
+            deltaQty: 5,
+            reason: `${label} receive denied`,
+            performedByUid: label === 'doctor' ? DOC_OVERPERM_UID : NURSE_OVERPERM_UID,
+            performedByName: label,
+            createdAt: serverTimestamp(),
+          })
+        );
+        await assertFails(
+          setDoc(
+            doc(ctx, `clinics/${OWNER_UID}/supplierOrders/po_${label}_denied`),
+            orderPayload(OWNER_UID, label === 'doctor' ? DOC_OVERPERM_UID : NURSE_OVERPERM_UID)
+          )
+        );
+        await assertFails(
+          updateDoc(doc(ctx, `clinics/${OWNER_UID}/supplierOrders/po_ordered/lineItems/line_2`), {
+            receivedQty: 5,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+      // Nurse with dispense_stock may still log negative dispense
+      await assertSucceeds(
+        setDoc(doc(nurseOverperm, `clinics/${OWNER_UID}/stockLogs/log_nurse_op_disp`), {
+          clinicId: OWNER_UID,
+          ownerId: OWNER_UID,
+          medicineId: 'med_1',
+          brandName: 'Dolo 650',
+          batchNumber: 'B1',
+          actionType: 'dispense',
+          deltaQty: -1,
+          reason: 'OPD dispense',
+          performedByUid: NURSE_OVERPERM_UID,
+          performedByName: 'Nurse OP',
+          createdAt: serverTimestamp(),
+        })
+      );
+    });
+    await check('HP-08 Staff with explicit manage_inventory and manage_orders follows role policy', async () => {
+      await assertSucceeds(
+        setDoc(doc(staffPerm, `clinics/${OWNER_UID}/batches/b_staff_ok`), batchPayload(OWNER_UID))
+      );
+      await assertSucceeds(
+        setDoc(doc(staffPerm, `clinics/${OWNER_UID}/stockLogs/log_staff_ok`), {
+          clinicId: OWNER_UID,
+          ownerId: OWNER_UID,
+          medicineId: 'med_1',
+          brandName: 'Dolo 650',
+          batchNumber: 'B1',
+          actionType: 'receive',
+          deltaQty: 5,
+          reason: 'Authorized staff receive',
+          performedByUid: STAFF_PERM_UID,
+          performedByName: 'Staff Manager',
+          createdAt: serverTimestamp(),
+        })
+      );
+      const poBatch = writeBatch(staffPerm);
+      poBatch.set(
+        doc(staffPerm, `clinics/${OWNER_UID}/supplierOrders/po_staff_ok`),
+        orderPayload(OWNER_UID, STAFF_PERM_UID, { status: 'draft', lineItemCount: 1, totalOrderedQty: 10 })
+      );
+      poBatch.set(
+        doc(staffPerm, `clinics/${OWNER_UID}/supplierOrders/po_staff_ok/lineItems/line_1`),
+        lineItemPayload(OWNER_UID, 'po_staff_ok', 'line_1', { orderedQty: 10 })
+      );
+      await assertSucceeds(poBatch.commit());
+      // Staff without manage_inventory / manage_orders remains denied
+      await assertFails(
+        setDoc(doc(staff, `clinics/${OWNER_UID}/batches/b_staff_denied`), batchPayload(OWNER_UID))
+      );
+      await assertFails(
+        setDoc(doc(staff, `clinics/${OWNER_UID}/supplierOrders/po_staff_denied`), orderPayload(OWNER_UID, STAFF_UID))
+      );
+    });
+    await check('HP-09 Stock logs reject invalid delta signs, zero qty, and forged performedByUid', async () => {
+      const baseLog = {
+        clinicId: OWNER_UID,
+        ownerId: OWNER_UID,
+        medicineId: 'med_1',
+        brandName: 'Dolo 650',
+        batchNumber: 'B1',
+        reason: 'validation test',
+        performedByUid: OWNER_UID,
+        performedByName: 'Owner',
+        createdAt: serverTimestamp(),
+      };
+      await assertFails(
+        setDoc(doc(owner, `clinics/${OWNER_UID}/stockLogs/log_recv_neg`), {
+          ...baseLog,
+          actionType: 'receive',
+          deltaQty: -5,
+        })
+      );
+      await assertFails(
+        setDoc(doc(owner, `clinics/${OWNER_UID}/stockLogs/log_tin_neg`), {
+          ...baseLog,
+          actionType: 'transfer_in',
+          deltaQty: -2,
+        })
+      );
+      await assertFails(
+        setDoc(doc(owner, `clinics/${OWNER_UID}/stockLogs/log_tout_pos`), {
+          ...baseLog,
+          actionType: 'transfer_out',
+          deltaQty: 2,
+        })
+      );
+      await assertFails(
+        setDoc(doc(owner, `clinics/${OWNER_UID}/stockLogs/log_exp_pos`), {
+          ...baseLog,
+          actionType: 'expiry_writeoff',
+          deltaQty: 1,
+        })
+      );
+      await assertFails(
+        setDoc(doc(owner, `clinics/${OWNER_UID}/stockLogs/log_zero`), {
+          ...baseLog,
+          actionType: 'correction',
+          deltaQty: 0,
+        })
+      );
+      await assertFails(
+        setDoc(doc(owner, `clinics/${OWNER_UID}/stockLogs/log_forged_uid`), {
+          ...baseLog,
+          actionType: 'receive',
+          deltaQty: 5,
+          performedByUid: PHARM_UID,
+        })
+      );
+    });
+    await check('HP-10 Requirements reject forged approval fields and invalid state transitions', async () => {
+      const baseReq = {
+        clinicId: OWNER_UID,
+        ownerId: OWNER_UID,
+        medicineName: 'Amox 500',
+        unit: 'strip',
+        department: 'OPD',
+        requestedQty: 10,
+        urgency: 'routine',
+        requestedByUid: DOCTOR_UID,
+        requestedByName: 'Dr. Test',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      // Create with pre-approved status or forged approval/fulfilment/order fields
+      await assertFails(
+        setDoc(doc(doctor, `clinics/${OWNER_UID}/requirements/req_create_approved`), {
+          ...baseReq,
+          status: 'approved',
+          approvedByUid: DOCTOR_UID,
+        })
+      );
+      await assertFails(
+        setDoc(doc(doctor, `clinics/${OWNER_UID}/requirements/req_forged_app_uid`), {
+          ...baseReq,
+          status: 'submitted',
+          approvedByUid: OWNER_UID,
+        })
+      );
+      await assertFails(
+        setDoc(doc(doctor, `clinics/${OWNER_UID}/requirements/req_forged_app_qty`), {
+          ...baseReq,
+          status: 'submitted',
+          approvedQty: 10,
+        })
+      );
+      await assertFails(
+        setDoc(doc(doctor, `clinics/${OWNER_UID}/requirements/req_forged_fulfill`), {
+          ...baseReq,
+          status: 'submitted',
+          fulfilledQty: 10,
+        })
+      );
+      await assertFails(
+        setDoc(doc(doctor, `clinics/${OWNER_UID}/requirements/req_forged_po`), {
+          ...baseReq,
+          status: 'submitted',
+          linkedOrderId: 'po_ordered',
+        })
+      );
+      // Invalid transitions on existing requirements
+      await assertFails(
+        updateDoc(doc(owner, `clinics/${OWNER_UID}/requirements/req_submitted`), {
+          status: 'approved',
+          approvedByUid: PHARM_UID,
+          updatedAt: serverTimestamp(),
+        })
+      );
+      await assertFails(
+        updateDoc(doc(doctor, `clinics/${OWNER_UID}/requirements/req_submitted`), {
+          status: 'approved',
+          approvedByUid: DOCTOR_UID,
+          updatedAt: serverTimestamp(),
+        })
+      );
+      await assertFails(
+        updateDoc(doc(pharm, `clinics/${OWNER_UID}/requirements/req_submitted`), {
+          status: 'ordered',
+          linkedOrderId: 'po_ordered',
+          updatedAt: serverTimestamp(),
+        })
+      );
+      await assertFails(
+        updateDoc(doc(owner, `clinics/${OWNER_UID}/requirements/req_approved`), {
+          status: 'draft',
+          updatedAt: serverTimestamp(),
+        })
+      );
+      // Valid transition: approved -> ordered by pharmacist with manage_orders
+      await assertSucceeds(
+        updateDoc(doc(pharm, `clinics/${OWNER_UID}/requirements/req_approved`), {
+          status: 'ordered',
+          linkedOrderId: 'po_ordered',
+          updatedAt: serverTimestamp(),
+        })
+      );
+    });
+    await check('HP-11 Supplier orders reject nonexistent suppliers and invalid initial receipt data', async () => {
+      await assertFails(
+        setDoc(
+          doc(owner, `clinics/${OWNER_UID}/supplierOrders/po_bad_supplier`),
+          orderPayload(OWNER_UID, OWNER_UID, { supplierId: 'missing_supplier' })
+        )
+      );
+      await assertFails(
+        setDoc(
+          doc(owner, `clinics/${OWNER_UID}/supplierOrders/po_init_recv_qty`),
+          orderPayload(OWNER_UID, OWNER_UID, { totalReceivedQty: 5 })
+        )
+      );
+      await assertFails(
+        setDoc(
+          doc(owner, `clinics/${OWNER_UID}/supplierOrders/po_init_delivered_at`),
+          orderPayload(OWNER_UID, OWNER_UID, { deliveredAt: serverTimestamp() })
+        )
+      );
+      await assertFails(
+        setDoc(
+          doc(owner, `clinics/${OWNER_UID}/supplierOrders/po_init_received_by`),
+          orderPayload(OWNER_UID, OWNER_UID, { receivedByUid: OWNER_UID })
+        )
+      );
+      await assertFails(
+        setDoc(
+          doc(owner, `clinics/${OWNER_UID}/supplierOrders/po_init_status_deliv`),
+          orderPayload(OWNER_UID, OWNER_UID, { status: 'delivered', totalReceivedQty: 30, deliveredAt: serverTimestamp() })
+        )
+      );
+      await assertFails(
+        setDoc(
+          doc(owner, `clinics/${OWNER_UID}/supplierOrders/po_init_status_part`),
+          orderPayload(OWNER_UID, OWNER_UID, { status: 'partially_received', totalReceivedQty: 5 })
+        )
+      );
+      await assertFails(
+        setDoc(
+          doc(owner, `clinics/${OWNER_UID}/supplierOrders/po_forged_creator`),
+          orderPayload(OWNER_UID, PHARM_UID)
+        )
+      );
+    });
+    await check('HP-12 Line items enforce parent order status, medicine references, and receipt edit restrictions', async () => {
+      // Nonexistent / terminal parent orders block line item creation
+      await assertFails(
+        setDoc(
+          doc(owner, `clinics/${OWNER_UID}/supplierOrders/po_delivered/lineItems/line_new`),
+          lineItemPayload(OWNER_UID, 'po_delivered', 'line_new')
+        )
+      );
+      await assertFails(
+        setDoc(
+          doc(owner, `clinics/${OWNER_UID}/supplierOrders/po_cancelled/lineItems/line_new`),
+          lineItemPayload(OWNER_UID, 'po_cancelled', 'line_new')
+        )
+      );
+      await assertFails(
+        setDoc(
+          doc(owner, `clinics/${OWNER_UID}/supplierOrders/po_partial/lineItems/line_new`),
+          lineItemPayload(OWNER_UID, 'po_partial', 'line_new')
+        )
+      );
+      // Optional medicineId: omitted is valid; nonexistent medicineId is rejected
+      await assertFails(
+        setDoc(
+          doc(owner, `clinics/${OWNER_UID}/supplierOrders/po_edit_draft/lineItems/line_bad_med`),
+          lineItemPayload(OWNER_UID, 'po_edit_draft', 'line_bad_med', { medicineId: 'ghost_med' })
+        )
+      );
+      const { medicineId: _omitted, ...withoutMedId } = lineItemPayload(
+        OWNER_UID,
+        'po_edit_draft',
+        'line_no_med'
+      );
+      await assertSucceeds(
+        setDoc(
+          doc(owner, `clinics/${OWNER_UID}/supplierOrders/po_edit_draft/lineItems/line_no_med`),
+          withoutMedId
+        )
+      );
+      // Pre-receipt detail edit allowed on draft with receivedQty == 0; bad medicineId rejected
+      await assertSucceeds(
+        updateDoc(doc(owner, `clinics/${OWNER_UID}/supplierOrders/po_edit_draft/lineItems/line_1`), {
+          orderedQty: 12,
+          unitCost: 42,
+          updatedAt: serverTimestamp(),
+        })
+      );
+      await assertFails(
+        updateDoc(doc(owner, `clinics/${OWNER_UID}/supplierOrders/po_edit_draft/lineItems/line_1`), {
+          medicineId: 'ghost_med',
+          updatedAt: serverTimestamp(),
+        })
+      );
+      // Receipt edit restrictions: cannot edit details after partial receipt, nor mix receivedQty + orderedQty
+      await assertFails(
+        updateDoc(doc(owner, `clinics/${OWNER_UID}/supplierOrders/po_partial/lineItems/line_1`), {
+          orderedQty: 25,
+          updatedAt: serverTimestamp(),
+        })
+      );
+      await assertFails(
+        updateDoc(doc(owner, `clinics/${OWNER_UID}/supplierOrders/po_partial/lineItems/line_1`), {
+          receivedQty: 10,
+          orderedQty: 25,
+          updatedAt: serverTimestamp(),
+        })
+      );
+      // Cannot update or delete line items on cancelled/partially_received orders
+      await assertFails(
+        updateDoc(doc(owner, `clinics/${OWNER_UID}/supplierOrders/po_cancelled/lineItems/line_1`), {
+          orderedQty: 5,
+          updatedAt: serverTimestamp(),
+        })
+      );
+      await assertFails(
+        deleteDoc(doc(owner, `clinics/${OWNER_UID}/supplierOrders/po_partial/lineItems/line_1`))
+      );
+      await assertFails(
+        deleteDoc(doc(owner, `clinics/${OWNER_UID}/supplierOrders/po_cancelled/lineItems/line_1`))
+      );
+      await assertFails(
+        deleteDoc(doc(owner, `clinics/${OWNER_UID}/supplierOrders/po_delivered/lineItems/line_1`))
       );
     });
   } finally {

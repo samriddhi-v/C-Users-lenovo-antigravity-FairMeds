@@ -5,22 +5,17 @@ import {
   BarChart3,
   CalendarClock,
   ClipboardList,
-  Globe,
   LayoutDashboard,
   Loader2,
   LogOut,
-  Menu,
   Package,
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
   ShieldAlert,
-  Stethoscope,
   Truck,
-  X,
 } from 'lucide-react';
-import { ThemeSwitcher } from '../ThemeSwitcher';
-import { MitraCharacter } from '../MitraCharacter';
+import { SharedTopBar } from '../SharedTopBar';
 import { ClinicRegistrationForm } from './ClinicRegistrationForm';
 import { ClinicAuthPanel, ClinicEmailVerificationGate } from './ClinicAuthPanel';
 import { ClinicLinkPasswordCard } from './ClinicLinkPasswordCard';
@@ -30,9 +25,9 @@ import { ClinicExpiryPage } from './ClinicExpiryPage';
 import { ClinicRequirementsPage } from './ClinicRequirementsPage';
 import { ClinicSuppliersOrdersPage } from './ClinicSuppliersOrdersPage';
 import { ClinicReportsPage } from './ClinicReportsPage';
-import { ClinicMitraPage } from './ClinicMitraPage';
 import { ClinicMitraWidget } from './ClinicMitraWidget';
 import { ClinicAccountMenu } from './ClinicAccountMenu';
+import { ClinicAlertsPopover } from './ClinicAlertsPopover';
 import { ClinicAccountSection } from './ClinicAccountSection';
 import type { AuthSessionState } from '../../hooks/useAuthSession';
 import type { UseClinicStoreResult } from '../../hooks/useClinicStore';
@@ -45,6 +40,7 @@ import { CLINIC_BTN_PRIMARY, CLINIC_BTN_SECONDARY, CLINIC_CARD } from './clinicU
 export interface ClinicWorkspaceProps {
   lang: Language;
   themeMode: ThemeMode;
+  resolvedTheme?: 'light' | 'dark';
   fontScale?: FontScale;
   reduceMotion?: boolean;
   isPreviewMode?: boolean;
@@ -61,6 +57,7 @@ export interface ClinicWorkspaceProps {
   onChangeLang: (lang: Language) => void;
   onChangeTheme: (mode: ThemeMode) => void;
   onChangeFontScale?: (next: FontScale) => void;
+  onChangeReduceMotion?: (next: boolean) => void;
   onBack: () => void;
 }
 
@@ -113,7 +110,8 @@ const SECTION_LABELS: Record<ClinicSection, { en: string; hi: string }> = {
 export const ClinicWorkspace: React.FC<ClinicWorkspaceProps> = ({
   lang,
   themeMode,
-  fontScale = 'default',
+  resolvedTheme,
+  fontScale = 'md',
   reduceMotion = false,
   isPreviewMode = false,
   onEnterPreview,
@@ -129,6 +127,7 @@ export const ClinicWorkspace: React.FC<ClinicWorkspaceProps> = ({
   onChangeLang,
   onChangeTheme,
   onChangeFontScale,
+  onChangeReduceMotion,
   onBack,
 }) => {
   const hi = lang === 'hi';
@@ -145,9 +144,15 @@ export const ClinicWorkspace: React.FC<ClinicWorkspaceProps> = ({
   const [reqCreateNonce, setReqCreateNonce] = useState(0);
 
   const activeSection = onNavigateSection ? section : internalSection;
+  const effectiveSection: ClinicSection = activeSection === 'mitra' ? 'dashboard' : activeSection;
   const navigateTo = (next: ClinicSection) => {
     setMobileMenuOpen(false);
-    if (next === 'mitra') setMitraDrawerOpen(false);
+    if (next === 'mitra') {
+      setMitraDrawerOpen(true);
+      if (onNavigateSection) onNavigateSection('dashboard');
+      else setInternalSection('dashboard');
+      return;
+    }
     if (onNavigateSection) onNavigateSection(next);
     else setInternalSection(next);
   };
@@ -192,94 +197,44 @@ export const ClinicWorkspace: React.FC<ClinicWorkspaceProps> = ({
   }, [user]);
 
   useEffect(() => {
+    if (activeSection === 'mitra') {
+      setMitraDrawerOpen(true);
+      if (onNavigateSection) onNavigateSection('dashboard');
+      else setInternalSection('dashboard');
+    }
+  }, [activeSection, onNavigateSection]);
+
+  useEffect(() => {
     if (!isActiveAccess || !clinic.clinicProfile) return;
     void clinic.loadClinicData(false);
   }, [isActiveAccess, clinic.clinicProfile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const activeSectionMeta = SECTION_LABELS[activeSection] ?? SECTION_LABELS.dashboard;
-
   const shellHeader = (
-    <header className="sticky top-0 z-30 fm-glass-header text-[#FFFCF6] px-4 sm:px-6 min-h-[64px] py-2 flex items-center justify-between gap-3">
-      <div className="flex items-center gap-3 min-w-0">
-        {isActiveAccess && (
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen((v) => !v)}
-            aria-label={hi ? 'मेनू खोलें' : 'Toggle navigation menu'}
-            className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border border-[#FFFCF6]/25 bg-[#FFFCF6]/10 text-[#FFFCF6] cursor-pointer"
-          >
-            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </button>
-        )}
-
-        <button
-          type="button"
-          onClick={() => (isActiveAccess ? navigateTo('dashboard') : onBack())}
-          className="flex items-center gap-2.5 text-left min-w-0 cursor-pointer"
-        >
-          <span className="w-9 h-9 rounded-xl bg-[#FFFCF6]/12 border border-[#FFFCF6]/25 flex items-center justify-center shrink-0">
-            <Stethoscope className="w-4.5 h-4.5 text-[#D0B17B]" />
-          </span>
-          <div className="min-w-0">
-            <p className="font-[Fraunces,Georgia,serif] text-base font-semibold leading-tight tracking-tight truncate">
-              FairMeds <span className="text-[#D0B17B] font-normal">Clinic</span>
-            </p>
-            {isActiveAccess && (
-              <p className="text-[11px] text-[#FFFCF6]/75 truncate hidden sm:block">
-                {hi ? activeSectionMeta.hi : activeSectionMeta.en}
-              </p>
-            )}
-          </div>
-        </button>
-      </div>
-
-      <div className="flex items-center gap-2 shrink-0">
-        {isPreviewMode && (
-          <>
-            <span className="hidden md:inline-flex items-center gap-1.5 text-[11px] font-medium text-[#F5DFB0] bg-[#D0B17B]/20 border border-[#D0B17B]/45 px-2.5 py-1 rounded-md whitespace-nowrap">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#F5DFB0]" />
-              {hi ? 'डेमो प्रीव्यू' : 'Demo Preview'}
-            </span>
-            {onExitPreview && (
-              <button
-                type="button"
-                onClick={onExitPreview}
-                className="inline-flex items-center min-h-[38px] px-3 rounded-lg border border-[#F5DFB0]/45 bg-[#D0B17B]/20 hover:bg-[#D0B17B]/30 text-xs font-medium text-[#F5DFB0] cursor-pointer whitespace-nowrap"
-              >
-                {hi ? 'प्रीव्यू बंद करें' : 'Exit preview'}
-              </button>
-            )}
-          </>
-        )}
-
-        {/* Gate/Auth screens keep compact theme & language toggles since account dropdown isn't mounted yet */}
-        {!isActiveAccess && (
-          <>
-            <div className="hidden sm:block">
-              <ThemeSwitcher themeMode={themeMode} onChange={onChangeTheme} lang={lang} />
-            </div>
-            <button
-              type="button"
-              onClick={() => onChangeLang(lang === 'en' ? 'hi' : 'en')}
-              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg border border-[#FFFCF6]/25 bg-[#FFFCF6]/10 hover:bg-[#FFFCF6]/18 text-xs font-medium text-[#FFFCF6] cursor-pointer"
-              aria-label="Toggle language"
-            >
-              <Globe className="w-3.5 h-3.5" />
-              {lang === 'en' ? 'हिन्दी' : 'EN'}
-            </button>
-          </>
-        )}
-
-        <button
-          type="button"
-          onClick={onBack}
-          className="hidden md:inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg border border-[#FFFCF6]/25 bg-[#FFFCF6]/10 hover:bg-[#FFFCF6]/18 text-xs font-medium text-[#FFFCF6] cursor-pointer"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          {hi ? 'कार्यस्थान' : 'Workspaces'}
-        </button>
-
-        {isActiveAccess ? (
+    <SharedTopBar
+      workspace="clinic"
+      lang={lang}
+      themeMode={themeMode}
+      resolvedTheme={resolvedTheme}
+      isPreviewMode={isPreviewMode}
+      mobileMenuOpen={mobileMenuOpen}
+      onToggleMobileMenu={isActiveAccess ? () => setMobileMenuOpen((v) => !v) : undefined}
+      onBrandClick={() => (isActiveAccess ? navigateTo('dashboard') : onBack())}
+      onBackToWorkspaces={onBack}
+      onExitPreview={onExitPreview}
+      onChangeTheme={onChangeTheme}
+      onOpenSettings={isActiveAccess ? () => navigateTo('settings') : undefined}
+      notificationsSlot={
+        isActiveAccess ? (
+          <ClinicAlertsPopover
+            lang={lang}
+            clinic={clinic}
+            onNavigate={navigateTo}
+            onOpenSettings={() => navigateTo('settings')}
+          />
+        ) : undefined
+      }
+      accountSlot={
+        isActiveAccess ? (
           <ClinicAccountMenu
             lang={lang}
             themeMode={themeMode}
@@ -288,27 +243,26 @@ export const ClinicWorkspace: React.FC<ClinicWorkspaceProps> = ({
             clinic={clinic}
             authSession={authSession}
             onNavigate={navigateTo}
+            onBackToWorkspaces={onBack}
+            onExitPreview={onExitPreview}
             onChangeLang={onChangeLang}
             onChangeTheme={onChangeTheme}
             onChangeFontScale={handleFontScaleChange}
           />
-        ) : (
-          user &&
-          !isPreviewMode && (
-            <button
-              type="button"
-              disabled={authSession.signingOut}
-              onClick={() => void authSession.signOutUser()}
-              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg border border-[#FFFCF6]/25 bg-[#FFFCF6]/10 hover:bg-[#FFFCF6]/18 text-xs font-medium text-[#FFFCF6] cursor-pointer disabled:opacity-60"
-              aria-label={hi ? 'साइन आउट' : 'Sign out'}
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{hi ? 'साइन आउट' : 'Sign out'}</span>
-            </button>
-          )
-        )}
-      </div>
-    </header>
+        ) : user && !isPreviewMode ? (
+          <button
+            type="button"
+            disabled={authSession.signingOut}
+            onClick={() => void authSession.signOutUser()}
+            className="fm-focus inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg border border-white/20 bg-white/10 hover:bg-white/18 text-xs font-medium text-[#F3F7F6] cursor-pointer disabled:opacity-60"
+            aria-label={hi ? 'साइन आउट' : 'Sign out'}
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{hi ? 'साइन आउट' : 'Sign out'}</span>
+          </button>
+        ) : undefined
+      }
+    />
   );
 
   // 1. Auth still initializing
@@ -416,10 +370,10 @@ export const ClinicWorkspace: React.FC<ClinicWorkspaceProps> = ({
         {shellHeader}
         <main className="flex-1 max-w-lg mx-auto py-12 px-4">
           <div className={`${CLINIC_CARD} p-6 space-y-4`}>
-            <div className="w-11 h-11 rounded-xl bg-[var(--fm-danger)]/12 flex items-center justify-center">
-              <ShieldAlert className="w-6 h-6 text-[var(--fm-danger)]" />
+            <div className="w-11 h-11 rounded-xl border border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] flex items-center justify-center">
+              <ShieldAlert className="w-6 h-6 text-[var(--fm-danger-fg)]" />
             </div>
-            <h1 className="font-[Fraunces,Georgia,serif] text-2xl font-semibold">
+            <h1 className="font-display text-2xl font-semibold text-[var(--fm-heading)]">
               {hi ? 'क्लिनिक एक्सेस अस्वीकृत' : 'Clinic access unavailable'}
             </h1>
             <p className="text-sm text-[var(--fm-muted)] leading-relaxed">
@@ -461,8 +415,10 @@ export const ClinicWorkspace: React.FC<ClinicWorkspaceProps> = ({
         {shellHeader}
         <main className="flex-1 max-w-lg mx-auto py-12 px-4">
           <div className={`${CLINIC_CARD} p-6 space-y-4`}>
-            <ShieldAlert className="w-8 h-8 text-[var(--fm-warn)]" />
-            <h1 className="font-[Fraunces,Georgia,serif] text-2xl font-semibold">
+            <div className="w-11 h-11 rounded-xl border border-[var(--fm-warn-border)] bg-[var(--fm-warn-bg)] flex items-center justify-center">
+              <ShieldAlert className="w-6 h-6 text-[var(--fm-warn-fg)]" />
+            </div>
+            <h1 className="font-display text-2xl font-semibold text-[var(--fm-heading)]">
               {hi ? 'सदस्यता निष्क्रिय है' : 'Membership deactivated'}
             </h1>
             <p className="text-sm text-[var(--fm-muted)]">
@@ -522,8 +478,10 @@ export const ClinicWorkspace: React.FC<ClinicWorkspaceProps> = ({
         {shellHeader}
         <main className="flex-1 max-w-lg mx-auto py-12 px-4">
           <div className={`${CLINIC_CARD} p-6 space-y-4`}>
-            <AlertCircle className="w-8 h-8 text-[var(--fm-warn)]" />
-            <h1 className="font-[Fraunces,Georgia,serif] text-2xl font-semibold">
+            <div className="w-11 h-11 rounded-xl border border-[var(--fm-warn-border)] bg-[var(--fm-warn-bg)] flex items-center justify-center">
+              <AlertCircle className="w-6 h-6 text-[var(--fm-warn-fg)]" />
+            </div>
+            <h1 className="font-display text-2xl font-semibold text-[var(--fm-heading)]">
               {hi ? 'क्लिनिक नहीं मिला' : 'Clinic not found'}
             </h1>
             <p className="text-sm text-[var(--fm-muted)]">
@@ -578,12 +536,12 @@ export const ClinicWorkspace: React.FC<ClinicWorkspaceProps> = ({
         {NAV_GROUPS.map((group) => (
           <div key={group.labelEn} className="space-y-1">
             {!sidebarCollapsed && (
-              <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--fm-muted)]">
+              <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--fm-muted)]">
                 {hi ? group.labelHi : group.labelEn}
               </p>
             )}
             {group.items.map(({ id, icon: Icon, en, hi: hiLabel }) => {
-              const active = activeSection === id;
+              const active = effectiveSection === id;
               const label = hi ? hiLabel : en;
               return (
                 <button
@@ -596,13 +554,14 @@ export const ClinicWorkspace: React.FC<ClinicWorkspaceProps> = ({
                     sidebarCollapsed ? 'justify-center px-2' : 'px-2.5 gap-2.5 text-left'
                   } ${
                     active
-                      ? 'bg-[var(--fm-primary-bg)] text-[var(--fm-primary-fg)]'
-                      : 'text-[var(--fm-text-soft)] hover:bg-[var(--fm-surface-2)] hover:text-[var(--fm-text)]'
+                      ? 'text-[var(--fm-primary-fg)] font-semibold shadow-sm ring-1 ring-white/15'
+                      : 'text-[var(--fm-text-soft)] hover:bg-[var(--fm-hover)] hover:text-[var(--fm-heading)]'
                   }`}
+                  style={active ? { background: 'var(--fm-gradient-brand)' } : undefined}
                 >
                   <Icon
                     className={`w-4 h-4 shrink-0 ${
-                      active ? 'text-[#D0B17B]' : 'text-[var(--fm-muted)]'
+                      active ? 'text-[var(--fm-icon-on-brand)]' : 'text-[var(--fm-muted)]'
                     }`}
                   />
                   {!sidebarCollapsed && <span className="truncate">{label}</span>}
@@ -611,31 +570,6 @@ export const ClinicWorkspace: React.FC<ClinicWorkspaceProps> = ({
             })}
           </div>
         ))}
-
-        {/* Assistant group */}
-        <div className="space-y-1 pt-2 border-t border-[var(--fm-border)]">
-          {!sidebarCollapsed && (
-            <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--fm-muted)]">
-              {hi ? 'सहायक' : 'Assistant'}
-            </p>
-          )}
-          <button
-            type="button"
-            title={sidebarCollapsed ? (hi ? 'मित्रा' : 'Mitra') : undefined}
-            aria-current={activeSection === 'mitra' ? 'page' : undefined}
-            onClick={() => navigateTo('mitra')}
-            className={`w-full min-h-[40px] rounded-lg text-sm font-medium flex items-center transition-colors cursor-pointer ${
-              sidebarCollapsed ? 'justify-center px-2' : 'px-2.5 gap-2 text-left'
-            } ${
-              activeSection === 'mitra'
-                ? 'bg-[var(--fm-primary-bg)] text-[var(--fm-primary-fg)]'
-                : 'text-[var(--fm-text-soft)] hover:bg-[var(--fm-surface-2)] hover:text-[var(--fm-text)]'
-            }`}
-          >
-            <MitraCharacter size="xs" expression="idle" reduceMotion={reduceMotion} />
-            {!sidebarCollapsed && <span className="truncate">{hi ? 'मित्रा' : 'Mitra'}</span>}
-          </button>
-        </div>
       </nav>
 
       {/* Sidebar footer: workspace switch (mobile) + desktop collapse toggle */}
@@ -644,7 +578,7 @@ export const ClinicWorkspace: React.FC<ClinicWorkspaceProps> = ({
           type="button"
           onClick={onBack}
           title={sidebarCollapsed ? (hi ? 'सभी कार्यस्थान' : 'Switch workspace') : undefined}
-          className={`md:hidden w-full min-h-[38px] inline-flex items-center rounded-lg text-xs font-medium text-[var(--fm-muted)] hover:bg-[var(--fm-surface-2)] hover:text-[var(--fm-text)] cursor-pointer ${
+          className={`md:hidden w-full min-h-[38px] inline-flex items-center rounded-lg text-xs font-medium text-[var(--fm-text-soft)] hover:bg-[var(--fm-hover)] hover:text-[var(--fm-heading)] cursor-pointer transition-colors ${
             sidebarCollapsed ? 'justify-center px-2' : 'gap-2 px-2.5'
           }`}
         >
@@ -673,7 +607,7 @@ export const ClinicWorkspace: React.FC<ClinicWorkspaceProps> = ({
               ? 'साइडबार संकुचित करें'
               : 'Collapse sidebar'
           }
-          className={`hidden lg:flex w-full min-h-[36px] items-center rounded-lg text-xs font-medium text-[var(--fm-muted)] hover:bg-[var(--fm-surface-2)] hover:text-[var(--fm-text)] cursor-pointer transition-colors ${
+          className={`hidden lg:flex w-full min-h-[36px] items-center rounded-lg text-xs font-medium text-[var(--fm-text-soft)] hover:bg-[var(--fm-hover)] hover:text-[var(--fm-heading)] cursor-pointer transition-colors ${
             sidebarCollapsed ? 'justify-center px-2' : 'gap-2 px-2.5'
           }`}
         >
@@ -699,22 +633,22 @@ export const ClinicWorkspace: React.FC<ClinicWorkspaceProps> = ({
         {/* Mobile Backdrop */}
         {mobileMenuOpen && (
           <div
-            className="fixed inset-0 z-30 bg-black/45 lg:hidden"
+            className="fixed inset-0 z-30 bg-[var(--fm-overlay)] lg:hidden"
             onClick={() => setMobileMenuOpen(false)}
           />
         )}
 
         {/* Responsive Collapsible Left Sidebar */}
         <aside
-          className={`fixed lg:sticky top-[64px] left-0 z-40 h-[calc(100vh-64px)] shrink-0 border-r border-[var(--fm-border)] bg-[var(--fm-surface)] transition-[width,transform] duration-200 ${
+          className={`fixed lg:sticky top-[60px] left-0 z-40 h-[calc(100vh-60px)] shrink-0 border-r border-[var(--fm-border)] bg-[var(--fm-sidebar-bg)] transition-[width,transform] duration-200 ${
             sidebarCollapsed ? 'lg:w-[72px] w-[256px]' : 'w-[256px]'
           } ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
         >
           {sidebarContent}
         </aside>
 
-        {/* Main Viewport — cleared bottom & right padding so persistent Mitra handle never obscures controls */}
-        <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-6 sm:py-7 pb-24 md:pr-20 max-w-[1220px] mx-auto w-full">
+        {/* Main Viewport — cleared bottom padding so floating Mitra companion never obscures controls */}
+        <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-6 sm:py-7 pb-24 max-w-[1220px] mx-auto w-full">
           {isPreviewMode && demoRecoveryNotice && (
             <div
               role="status"
@@ -735,7 +669,7 @@ export const ClinicWorkspace: React.FC<ClinicWorkspaceProps> = ({
           {clinic.dataError && (
             <div
               role="alert"
-              className="mb-5 rounded-xl border border-[var(--fm-warn)]/35 bg-[var(--fm-warn)]/10 p-3 flex items-center justify-between gap-3 text-sm text-[var(--fm-warn)]"
+              className="mb-5 rounded-xl border border-[var(--fm-warn-border)] bg-[var(--fm-warn-bg)] px-4 py-3 flex items-center justify-between gap-3 text-sm text-[var(--fm-warn-fg)]"
             >
               <span className="flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
@@ -760,7 +694,7 @@ export const ClinicWorkspace: React.FC<ClinicWorkspaceProps> = ({
             </div>
           ) : (
             <>
-              {activeSection === 'dashboard' && (
+              {effectiveSection === 'dashboard' && (
                 <ClinicDashboardPage
                   lang={lang}
                   clinic={clinic}
@@ -769,7 +703,7 @@ export const ClinicWorkspace: React.FC<ClinicWorkspaceProps> = ({
                   onOpenMitra={() => setMitraDrawerOpen(true)}
                 />
               )}
-              {activeSection === 'inventory' && (
+              {effectiveSection === 'inventory' && (
                 <ClinicInventoryPage
                   lang={lang}
                   clinic={clinic}
@@ -777,10 +711,10 @@ export const ClinicWorkspace: React.FC<ClinicWorkspaceProps> = ({
                   launchNonce={inventoryLaunch.nonce}
                 />
               )}
-              {activeSection === 'expiry' && (
+              {effectiveSection === 'expiry' && (
                 <ClinicExpiryPage lang={lang} clinic={clinic} />
               )}
-              {activeSection === 'requirements' && (
+              {effectiveSection === 'requirements' && (
                 <ClinicRequirementsPage
                   lang={lang}
                   clinic={clinic}
@@ -791,7 +725,7 @@ export const ClinicWorkspace: React.FC<ClinicWorkspaceProps> = ({
                   }}
                 />
               )}
-              {activeSection === 'orders' && (
+              {effectiveSection === 'orders' && (
                 <ClinicSuppliersOrdersPage
                   lang={lang}
                   clinic={clinic}
@@ -799,26 +733,19 @@ export const ClinicWorkspace: React.FC<ClinicWorkspaceProps> = ({
                   onClearPrefill={() => setPrefillOrderReq(null)}
                 />
               )}
-              {activeSection === 'reports' && (
+              {effectiveSection === 'reports' && (
                 <ClinicReportsPage lang={lang} clinic={clinic} />
               )}
-              {activeSection === 'mitra' && (
-                <ClinicMitraPage
-                  lang={lang}
-                  clinic={clinic}
-                  reduceMotion={reduceMotion}
-                  onNavigate={navigateTo}
-                />
-              )}
-              {(activeSection === 'profile' ||
-                activeSection === 'staff' ||
-                activeSection === 'settings' ||
-                activeSection === 'help') && (
+              {(effectiveSection === 'profile' ||
+                effectiveSection === 'staff' ||
+                effectiveSection === 'settings' ||
+                effectiveSection === 'help') && (
                 <ClinicAccountSection
-                  mode={activeSection}
+                  mode={effectiveSection}
                   lang={lang}
                   themeMode={themeMode}
                   fontScale={fontScale}
+                  reduceMotion={reduceMotion}
                   clinic={clinic}
                   isPreviewMode={isPreviewMode}
                   onResetDemo={onResetDemo}
@@ -826,6 +753,7 @@ export const ClinicWorkspace: React.FC<ClinicWorkspaceProps> = ({
                   onChangeLang={onChangeLang}
                   onChangeTheme={onChangeTheme}
                   onChangeFontScale={handleFontScaleChange}
+                  onChangeReduceMotion={onChangeReduceMotion}
                 />
               )}
             </>
@@ -837,7 +765,7 @@ export const ClinicWorkspace: React.FC<ClinicWorkspaceProps> = ({
       <ClinicMitraWidget
         lang={lang}
         clinic={clinic}
-        activeSection={activeSection}
+        activeSection={effectiveSection}
         reduceMotion={reduceMotion}
         open={mitraDrawerOpen}
         onOpenChange={setMitraDrawerOpen}

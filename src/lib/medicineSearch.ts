@@ -1,5 +1,5 @@
-import { CENTRAL_MEDICINE_CATALOGUE } from './catalogue.ts';
-import { getVerificationFreshness } from './demoStore.ts';
+import { CENTRAL_MEDICINE_CATALOGUE } from './catalogue';
+import { getVerificationFreshness } from './demoStore';
 import type {
   CatalogueMedicine,
   Language,
@@ -550,6 +550,8 @@ export function listingMatchesMedicineQuery(
   if (!qNorm) return true;
   const hay = normalizeSearchText(`${item.brandName} ${item.composition} ${item.strength}`);
   if (hay.includes(qNorm)) return true;
+  const qCompact = qNorm.replace(/\s+/g, '');
+  if (qCompact.length >= 3 && hay.replace(/\s+/g, '').includes(qCompact)) return true;
 
   const qTokens = qNorm
     .split(/\s+/)

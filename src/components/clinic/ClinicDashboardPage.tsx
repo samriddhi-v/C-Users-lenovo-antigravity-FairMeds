@@ -305,7 +305,7 @@ export const ClinicDashboardPage: React.FC<ClinicDashboardPageProps> = ({
             {profile?.city ? ` · ${profile.city}` : ''}
             {` · ${statusText}`}
           </p>
-          <h1 className={`${CLINIC_SECTION_HEADING} mt-1 truncate`}>
+          <h1 className={`${CLINIC_SECTION_HEADING} mt-1 break-words`}>
             {profile?.name || (hi ? 'क्लिनिक डैशबोर्ड' : 'Clinic dashboard')}
           </h1>
           <p className="text-sm text-[var(--fm-text-soft)] mt-1">
@@ -331,7 +331,7 @@ export const ClinicDashboardPage: React.FC<ClinicDashboardPageProps> = ({
           <div className={`${CLINIC_CARD} p-4 sm:p-5`}>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
               <div className="flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-[var(--fm-warn)] shrink-0" />
+                <AlertTriangle className="w-4 h-4 text-[var(--fm-warn-fg)] shrink-0" />
                 <h2 className="text-sm font-semibold text-[var(--fm-heading)]">
                   {hi ? 'ध्यान देने योग्य विषय' : 'Needs your attention'}
                 </h2>
@@ -351,39 +351,43 @@ export const ClinicDashboardPage: React.FC<ClinicDashboardPageProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => onNavigate(item.section)}
-                    className="group w-full text-left rounded-lg border border-[var(--fm-border)] hover:border-[var(--fm-border-strong)] bg-[var(--fm-surface-2)]/55 hover:bg-[var(--fm-surface-2)] px-3.5 py-3 flex items-center gap-3 transition-colors cursor-pointer"
+                    className={`group w-full text-left rounded-lg border bg-[var(--fm-surface-2)] hover:bg-[var(--fm-hover)] px-3.5 py-3 flex items-center gap-3 transition-colors cursor-pointer ${
+                      isDanger
+                        ? 'border-[var(--fm-danger-border)]'
+                        : 'border-[var(--fm-warn-border)]'
+                    }`}
                   >
                     <span
-                      className={`w-9 h-9 rounded-lg shrink-0 flex items-center justify-center text-sm font-semibold tabular-nums ${
+                      className={`w-9 h-9 rounded-lg shrink-0 flex items-center justify-center text-sm font-bold tabular-nums border ${
                         isDanger
-                          ? 'bg-[var(--fm-danger)]/12 text-[var(--fm-danger)]'
-                          : 'bg-[var(--fm-warn)]/14 text-[var(--fm-warn)]'
+                          ? 'border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] text-[var(--fm-danger-fg)]'
+                          : 'border-[var(--fm-warn-border)] bg-[var(--fm-warn-bg)] text-[var(--fm-warn-fg)]'
                       }`}
                     >
                       {item.count}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium text-[var(--fm-text)] truncate">
+                      <p className="text-sm font-semibold text-[var(--fm-heading)] truncate">
                         {item.title}
                       </p>
-                      <p className="text-xs text-[var(--fm-muted)] truncate mt-0.5">
+                      <p className="text-xs text-[var(--fm-text-soft)] truncate mt-0.5">
                         {item.detail}
                       </p>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-[var(--fm-muted)] group-hover:text-[var(--fm-accent)] group-hover:translate-x-0.5 transition-all shrink-0" />
+                    <ArrowRight className="w-4 h-4 text-[var(--fm-text-soft)] group-hover:text-[var(--fm-accent)] group-hover:translate-x-0.5 transition-all shrink-0" />
                   </button>
                 );
               })}
             </div>
           </div>
         ) : (
-          <div className="rounded-xl border border-[var(--fm-border)] bg-[var(--fm-surface)] px-4 py-3.5 flex items-center gap-3">
-            <CheckCircle2 className="w-5 h-5 text-[var(--fm-accent)] shrink-0" />
+          <div className="rounded-xl border border-[var(--fm-success-border)] bg-[var(--fm-success-bg)] px-4 py-3.5 flex items-center gap-3">
+            <CheckCircle2 className="w-5 h-5 text-[var(--fm-success-fg)] shrink-0" />
             <div className="min-w-0">
-              <p className="text-sm font-medium text-[var(--fm-text)]">
+              <p className="text-sm font-semibold text-[var(--fm-success-fg)]">
                 {hi ? 'डिस्पेंसरी में कोई तात्कालिक अलर्ट नहीं है' : 'All clear across the dispensary'}
               </p>
-              <p className="text-xs text-[var(--fm-muted)]">
+              <p className="text-xs text-[var(--fm-text-soft)] mt-0.5">
                 {hi
                   ? `कोई एक्सपायर्ड बैच, स्टॉक की कमी या विवादित ऑर्डर लंबित नहीं है (${expiryDays}-दिन विंडो)।`
                   : `No expired batches, stockouts, or disputed orders inside your ${expiryDays}-day window.`}
@@ -401,7 +405,7 @@ export const ClinicDashboardPage: React.FC<ClinicDashboardPageProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('inventory', 'add_inventory')}
-              className={`${CLINIC_BTN_PRIMARY} px-5 shadow-[0_1px_2px_rgba(36,69,54,0.12)]`}
+              className={`${CLINIC_BTN_PRIMARY} px-5`}
             >
               <Plus className="w-4 h-4" />
               <span>{hi ? 'इन्वेंटरी जोड़ें' : 'Add Inventory'}</span>
@@ -434,20 +438,20 @@ export const ClinicDashboardPage: React.FC<ClinicDashboardPageProps> = ({
             onClick={() => onNavigate('expiry')}
             className={CLINIC_BTN_SECONDARY}
           >
-            <CalendarClock className="w-4 h-4 text-[var(--fm-warn)]" />
+            <CalendarClock className="w-4 h-4 text-[var(--fm-warn-fg)]" />
             <span>{hi ? 'एक्सपायरी स्टॉक समीक्षा' : 'Review Expiring Stock'}</span>
           </button>
         </div>
 
         {/* Compact utility actions */}
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-0.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">
           {canViewOrders && (
             <button
               type="button"
               onClick={() => onNavigate('orders')}
-              className="inline-flex items-center gap-1.5 font-medium text-[var(--fm-text-soft)] hover:text-[var(--fm-accent)] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 rounded-lg border border-transparent hover:border-[var(--fm-border)] hover:bg-[var(--fm-surface-2)] font-medium text-[var(--fm-text-soft)] hover:text-[var(--fm-heading)] transition-colors cursor-pointer"
             >
-              <Truck className="w-3.5 h-3.5" />
+              <Truck className="w-3.5 h-3.5 text-[var(--fm-accent)]" />
               <span>{hi ? 'लंबित ऑर्डर देखें' : 'View Pending Orders'}</span>
               {metrics.activeOrders.length > 0 && (
                 <span className="text-[var(--fm-muted)] tabular-nums">
@@ -459,17 +463,17 @@ export const ClinicDashboardPage: React.FC<ClinicDashboardPageProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('inventory', 'stock_logs')}
-            className="inline-flex items-center gap-1.5 font-medium text-[var(--fm-text-soft)] hover:text-[var(--fm-accent)] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 rounded-lg border border-transparent hover:border-[var(--fm-border)] hover:bg-[var(--fm-surface-2)] font-medium text-[var(--fm-text-soft)] hover:text-[var(--fm-heading)] transition-colors cursor-pointer"
           >
-            <History className="w-3.5 h-3.5" />
+            <History className="w-3.5 h-3.5 text-[var(--fm-accent)]" />
             <span>{hi ? 'स्टॉक मूवमेंट दर्ज करें' : 'Record Stock Movement'}</span>
           </button>
           <button
             type="button"
             onClick={() => onNavigate('reports')}
-            className="inline-flex items-center gap-1.5 font-medium text-[var(--fm-text-soft)] hover:text-[var(--fm-accent)] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 rounded-lg border border-transparent hover:border-[var(--fm-border)] hover:bg-[var(--fm-surface-2)] font-medium text-[var(--fm-text-soft)] hover:text-[var(--fm-heading)] transition-colors cursor-pointer"
           >
-            <Clock className="w-3.5 h-3.5" />
+            <Clock className="w-3.5 h-3.5 text-[var(--fm-accent)]" />
             <span>{hi ? 'रिपोर्ट देखें' : 'Open Reports'}</span>
           </button>
         </div>
@@ -522,48 +526,48 @@ export const ClinicDashboardPage: React.FC<ClinicDashboardPageProps> = ({
             </button>
           </div>
 
-          {/* 4 hairline-divided tabular figures (no KPI card soup) */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--fm-border)] py-4">
-            <div className="py-2 sm:py-0 sm:pr-3">
+          {/* 4 hairline-divided tabular figures (crosshair on 2x2 mobile, vertical rules on sm+) */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 py-4">
+            <div className="pb-3 pr-3 border-r border-b sm:pb-0 sm:border-b-0 sm:border-r border-[var(--fm-border)]">
               <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--fm-muted)]">
                 {hi ? 'दवाइयाँ' : 'Medicines'}
               </p>
-              <p className="font-[Fraunces,Georgia,serif] text-2xl font-semibold text-[var(--fm-heading)] tabular-nums mt-0.5">
+              <p className="font-display text-2xl font-semibold text-[var(--fm-heading)] tabular-nums mt-0.5">
                 {metrics.totalMedicines}
               </p>
             </div>
-            <div className="py-2 sm:py-0 pl-3 sm:px-3">
+            <div className="pb-3 pl-3 border-b sm:pb-0 sm:px-3 sm:border-b-0 sm:border-r border-[var(--fm-border)]">
               <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--fm-muted)]">
                 {hi ? 'कुल यूनिट' : 'Units'}
               </p>
-              <p className="font-[Fraunces,Georgia,serif] text-2xl font-semibold text-[var(--fm-heading)] tabular-nums mt-0.5">
+              <p className="font-display text-2xl font-semibold text-[var(--fm-heading)] tabular-nums mt-0.5">
                 {metrics.totalUnits.toLocaleString('en-IN')}
               </p>
             </div>
-            <div className="py-2 sm:py-0 sm:px-3">
+            <div className="pt-3 pr-3 border-r sm:pt-0 sm:px-3 sm:border-r border-[var(--fm-border)]">
               <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--fm-muted)]">
                 {hi ? 'कम / शून्य' : 'Low / Out'}
               </p>
               <p
-                className={`font-[Fraunces,Georgia,serif] text-2xl font-semibold tabular-nums mt-0.5 ${
+                className={`font-display text-2xl font-semibold tabular-nums mt-0.5 ${
                   metrics.lowStockCount + metrics.outOfStockCount > 0
-                    ? 'text-[var(--fm-warn)]'
+                    ? 'text-[var(--fm-warn-fg)]'
                     : 'text-[var(--fm-heading)]'
                 }`}
               >
                 {metrics.lowStockCount + metrics.outOfStockCount}
               </p>
             </div>
-            <div className="py-2 sm:py-0 pl-3 sm:pl-3">
+            <div className="pt-3 pl-3 sm:pt-0 sm:pl-3">
               <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--fm-muted)]">
                 {hi ? 'एक्सपायरी जोखिम' : 'Expiry risk'}
               </p>
               <p
-                className={`font-[Fraunces,Georgia,serif] text-2xl font-semibold tabular-nums mt-0.5 ${
+                className={`font-display text-2xl font-semibold tabular-nums mt-0.5 ${
                   metrics.expiredCount > 0
-                    ? 'text-[var(--fm-danger)]'
+                    ? 'text-[var(--fm-danger-fg)]'
                     : metrics.expiringCount > 0
-                    ? 'text-[var(--fm-warn)]'
+                    ? 'text-[var(--fm-warn-fg)]'
                     : 'text-[var(--fm-heading)]'
                 }`}
               >
@@ -574,9 +578,9 @@ export const ClinicDashboardPage: React.FC<ClinicDashboardPageProps> = ({
 
           {/* Single proportional stock-health bar */}
           <div className="mt-auto pt-4 border-t border-[var(--fm-border)] space-y-2.5">
-            <div className="flex items-center justify-between text-xs text-[var(--fm-muted)]">
+            <div className="flex items-center justify-between text-xs text-[var(--fm-text-soft)]">
               <span>{hi ? 'स्टॉक स्तर वितरण' : 'Stock health breakdown'}</span>
-              <span className="tabular-nums">
+              <span className="tabular-nums font-medium">
                 {metrics.totalMedicines > 0
                   ? `${Math.round(healthyPct)}% ${hi ? 'पर्याप्त' : 'healthy'}`
                   : hi
@@ -584,24 +588,36 @@ export const ClinicDashboardPage: React.FC<ClinicDashboardPageProps> = ({
                   : 'No items yet'}
               </span>
             </div>
-            <div className="h-2.5 w-full rounded-full bg-[var(--fm-surface-2)] overflow-hidden flex">
+            <div
+              role="img"
+              aria-label={
+                metrics.totalMedicines > 0
+                  ? hi
+                    ? `स्टॉक स्वास्थ्य: ${metrics.healthyStockCount} पर्याप्त, ${metrics.lowStockCount} कम, ${metrics.outOfStockCount} शून्य`
+                    : `Stock health: ${metrics.healthyStockCount} healthy, ${metrics.lowStockCount} low, ${metrics.outOfStockCount} out of stock`
+                  : hi
+                  ? 'कोई स्टॉक डेटा उपलब्ध नहीं'
+                  : 'No stock data yet'
+              }
+              className="h-2.5 w-full rounded-full bg-[var(--fm-chart-track)] overflow-hidden flex"
+            >
               {metrics.totalMedicines > 0 && (
                 <>
                   {healthyPct > 0 && (
                     <div
-                      className="h-full bg-[var(--fm-accent)] transition-all duration-300"
+                      className="h-full bg-[var(--fm-chart-healthy)] transition-all duration-300"
                       style={{ width: `${healthyPct}%` }}
                     />
                   )}
                   {lowPct > 0 && (
                     <div
-                      className="h-full bg-[var(--fm-warn)] transition-all duration-300"
+                      className="h-full bg-[var(--fm-chart-warn)] transition-all duration-300"
                       style={{ width: `${lowPct}%` }}
                     />
                   )}
                   {outPct > 0 && (
                     <div
-                      className="h-full bg-[var(--fm-danger)] transition-all duration-300"
+                      className="h-full bg-[var(--fm-chart-danger)] transition-all duration-300"
                       style={{ width: `${outPct}%` }}
                     />
                   )}
@@ -610,15 +626,15 @@ export const ClinicDashboardPage: React.FC<ClinicDashboardPageProps> = ({
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--fm-text-soft)]">
               <span className="inline-flex items-center gap-1.5 tabular-nums">
-                <span className="w-2 h-2 rounded-full bg-[var(--fm-accent)]" />
+                <span className="w-2.5 h-2.5 rounded-full bg-[var(--fm-chart-healthy)]" />
                 {hi ? 'पर्याप्त' : 'Healthy'}: {metrics.healthyStockCount}
               </span>
               <span className="inline-flex items-center gap-1.5 tabular-nums">
-                <span className="w-2 h-2 rounded-full bg-[var(--fm-warn)]" />
+                <span className="w-2.5 h-2.5 rounded-full bg-[var(--fm-chart-warn)]" />
                 {hi ? 'कम' : 'Low'}: {metrics.lowStockCount}
               </span>
               <span className="inline-flex items-center gap-1.5 tabular-nums">
-                <span className="w-2 h-2 rounded-full bg-[var(--fm-danger)]" />
+                <span className="w-2.5 h-2.5 rounded-full bg-[var(--fm-chart-danger)]" />
                 {hi ? 'शून्य' : 'Out'}: {metrics.outOfStockCount}
               </span>
               {metrics.expiredCount + metrics.expiringCount > 0 && (
@@ -694,10 +710,10 @@ export const ClinicDashboardPage: React.FC<ClinicDashboardPageProps> = ({
                       key={order.id}
                       type="button"
                       onClick={() => onNavigate('orders')}
-                      className="w-full py-3 text-left hover:bg-[var(--fm-surface-2)]/45 transition-colors px-1.5 -mx-1.5 rounded-lg cursor-pointer"
+                      className="w-full py-3 text-left hover:bg-[var(--fm-hover)] transition-colors px-2 -mx-2 rounded-lg cursor-pointer"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-sm font-medium text-[var(--fm-text)] truncate">
+                        <p className="text-sm font-medium text-[var(--fm-heading)] truncate">
                           {order.orderNumber} · {order.supplierName}
                         </p>
                         <span
@@ -709,15 +725,15 @@ export const ClinicDashboardPage: React.FC<ClinicDashboardPageProps> = ({
                         </span>
                       </div>
                       <div className="mt-2 flex items-center gap-3">
-                        <div className="flex-1 h-1.5 rounded-full bg-[var(--fm-surface-2)] overflow-hidden">
+                        <div className="flex-1 h-1.5 rounded-full bg-[var(--fm-chart-track)] overflow-hidden">
                           <div
                             className={`h-full rounded-full ${
-                              tone === 'danger' ? 'bg-[var(--fm-danger)]' : 'bg-[var(--fm-accent)]'
+                              tone === 'danger' ? 'bg-[var(--fm-danger-dot)]' : 'bg-[var(--fm-chart-healthy)]'
                             }`}
                             style={{ width: `${pct}%` }}
                           />
                         </div>
-                        <span className="text-xs text-[var(--fm-muted)] tabular-nums shrink-0">
+                        <span className="text-xs text-[var(--fm-text-soft)] tabular-nums shrink-0">
                           {order.totalReceivedQty || 0}/{order.totalOrderedQty} {hi ? 'यूनिट' : 'units'}
                         </span>
                       </div>
@@ -732,7 +748,7 @@ export const ClinicDashboardPage: React.FC<ClinicDashboardPageProps> = ({
                       key={req.id}
                       type="button"
                       onClick={() => onNavigate('requirements')}
-                      className="w-full py-3 text-left flex items-center justify-between gap-3 hover:bg-[var(--fm-surface-2)]/45 transition-colors px-1.5 -mx-1.5 rounded-lg cursor-pointer"
+                      className="w-full py-3 text-left flex items-center justify-between gap-3 hover:bg-[var(--fm-hover)] transition-colors px-2 -mx-2 rounded-lg cursor-pointer"
                     >
                       <div className="min-w-0">
                         <p className="text-sm font-medium text-[var(--fm-text)] truncate">
@@ -815,7 +831,7 @@ export const ClinicDashboardPage: React.FC<ClinicDashboardPageProps> = ({
                     </div>
                     <span
                       className={`text-sm font-semibold tabular-nums shrink-0 ${
-                        positive ? 'text-[var(--fm-accent)]' : 'text-[var(--fm-danger)]'
+                        positive ? 'text-[var(--fm-success-fg)]' : 'text-[var(--fm-danger-fg)]'
                       }`}
                     >
                       {positive ? `+${log.deltaQty}` : log.deltaQty}
@@ -840,7 +856,7 @@ export const ClinicDashboardPage: React.FC<ClinicDashboardPageProps> = ({
                 </dt>
                 <dd
                   className={`font-semibold tabular-nums ${
-                    metrics.atRiskValue > 0 ? 'text-[var(--fm-warn)]' : 'text-[var(--fm-heading)]'
+                    metrics.atRiskValue > 0 ? 'text-[var(--fm-warn-fg)]' : 'text-[var(--fm-heading)]'
                   }`}
                 >
                   {formatInr(metrics.atRiskValue)}
@@ -873,29 +889,33 @@ export const ClinicDashboardPage: React.FC<ClinicDashboardPageProps> = ({
             </dl>
           </div>
 
-          {/* Calm Mitra Prompt Card using existing MitraCharacter */}
-          <button
-            type="button"
-            onClick={() => (onOpenMitra ? onOpenMitra() : onNavigate('mitra'))}
-            className={`${CLINIC_CARD} p-4 text-left flex items-center gap-3.5 hover:border-[var(--fm-accent)]/55 hover:bg-[var(--fm-surface-2)]/50 transition-colors cursor-pointer group`}
-          >
-            <MitraCharacter
-              size="sm"
-              expression={attentionItems.length > 0 ? 'responding' : 'idle'}
-              reduceMotion={reduceMotion}
-            />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-[var(--fm-heading)]">
-                {hi ? 'मित्रा से सारांश पूछें' : 'Ask Mitra for a quick briefing'}
-              </p>
-              <p className="text-xs text-[var(--fm-muted)] mt-0.5 leading-relaxed">
-                {hi
-                  ? 'आपके लाइव स्टॉक, एक्सपायरी बैच और माँगों का तुरंत विश्लेषण।'
-                  : 'Grounded in your live stock, expiry windows, and pending requisitions.'}
-              </p>
-            </div>
-            <ArrowRight className="w-4 h-4 text-[var(--fm-muted)] group-hover:text-[var(--fm-accent)] group-hover:translate-x-0.5 transition-all shrink-0" />
-          </button>
+          {/* Calm Mitra Prompt Card opening the floating firefly companion */}
+          {onOpenMitra && (
+            <button
+              type="button"
+              onClick={onOpenMitra}
+              className={`${CLINIC_CARD} p-4 text-left flex items-center gap-3.5 hover:border-[var(--fm-accent)] hover:bg-[var(--fm-surface-2)] transition-colors cursor-pointer group`}
+            >
+              <div className="w-11 h-11 rounded-full bg-gradient-to-br from-[#FFFDF9] via-[#F7EEFF] to-[#FFEFD4] ring-1 ring-[#E6B86C]/70 flex items-center justify-center shrink-0">
+                <MitraCharacter
+                  size="sm"
+                  expression={attentionItems.length > 0 ? 'responding' : 'idle'}
+                  reduceMotion={reduceMotion}
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-[var(--fm-heading)]">
+                  {hi ? 'मित्रा से सारांश पूछें' : 'Ask Mitra for a quick briefing'}
+                </p>
+                <p className="text-xs text-[var(--fm-text-soft)] mt-0.5 leading-relaxed">
+                  {hi
+                    ? 'आपके लाइव स्टॉक, एक्सपायरी बैच और माँगों का तुरंत विश्लेषण।'
+                    : 'Grounded in your live stock, expiry windows, and pending requisitions.'}
+                </p>
+              </div>
+              <ArrowRight className="w-4 h-4 text-[var(--fm-text-soft)] group-hover:text-[var(--fm-accent)] group-hover:translate-x-0.5 transition-all shrink-0" />
+            </button>
+          )}
         </div>
       </section>
     </div>

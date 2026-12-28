@@ -11,6 +11,12 @@ import {
   getLanguageMeta,
 } from "../lib/mitraLanguage.ts";
 import { isSafeHttpUrl } from "../lib/medicineSearch.ts";
+import {
+  PRESCRIPTION_SAFETY_DISCLAIMER,
+  validateAndNormalizeInvoiceResult,
+  validateAndNormalizePrescriptionResult,
+  validateDocumentInput,
+} from "../lib/extractionValidation.ts";
 
 export type AiActionName =
   | "identify-medicine"
@@ -27,6 +33,19 @@ export interface AiHandlerResult {
   body: Record<string, unknown>;
 }
 
+const DEPRECATED_MODEL_RE = /^(?:gemini-1\.|gemini-2\.0|gemini-pro\b|gemini-1\.5|gemini-2\.5-flash-image-preview)/i;
+
+function resolveExtractionModels(): string[] {
+  const envModel = (process.env.GEMINI_MODEL || "").trim();
+  const list: string[] = [];
+  if (envModel && !DEPRECATED_MODEL_RE.test(envModel)) {
+    list.push(envModel);
+  }
+  if (!list.includes("gemini-helium")) list.push("gemini-helium");
+  if (!list.includes("gemini-3.5-flash-lite")) list.push("gemini-3.5-flash-lite");
+  return list;
+}
+
 const DEFAULT_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash";
 const DISCOVERY_MODEL = "gemini-helium";
 const FALLBACK_MODELS = [
@@ -34,6 +53,155 @@ const FALLBACK_MODELS = [
   "gemini-3-flash-preview",
   "gemini-flash-latest",
 ];
+
+const EXTRACTION_TIMEOUT_MS = 30_000;
+
+class ExtractionMalformedJsonError extends Error {
+  constructor(message = "AI returned unreadable structured data. Please retry or review manually.") {
+    super(message);
+    this.name = "ExtractionMalformedJsonError";
+  }
+}
+
+function parseStrictJsonObject(rawText: string | undefined): Record<string, unknown> {
+  if (!rawText || !rawText.trim()) {
+    throw new ExtractionMalformedJsonError("AI returned an empty response.");
+  }
+  const clean = rawText
+    .trim()
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/```\s*$/i, "")
+    .trim();
+
+  const tryParse = (candidate: string): Record<string, unknown> | null => {
+    try {
+      const parsed = JSON.parse(candidate) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
+  const direct = tryParse(clean);
+  if (direct) return direct;
+
+  const start = clean.indexOf("{");
+  const end = clean.lastIndexOf("}");
+  if (start >= 0 && end > start) {
+    const sliced = tryParse(clean.slice(start, end + 1));
+    if (sliced) return sliced;
+  }
+
+  throw new ExtractionMalformedJsonError("AI returned malformed JSON that could not be validated.");
+}
+
+async function runWithTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          const err = new Error("TimeoutError: Extraction request timed out.");
+          err.name = "TimeoutError";
+          reject(err);
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function isRetryableUpstreamError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes("429") ||
+    msg.includes("RESOURCE_EXHAUSTED") ||
+    msg.includes("503") ||
+    msg.includes("UNAVAILABLE") ||
+    msg.includes("overloaded") ||
+    msg.includes("high demand")
+  );
+}
+
+function isModelUnavailableError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes("404") ||
+    msg.includes("NOT_FOUND") ||
+    msg.includes("not found") ||
+    msg.includes("not supported") ||
+    msg.includes("invalid model")
+  );
+}
+
+type InteractionInputPart =
+  | { type: "text"; text: string }
+  | { type: "image"; mime_type: string; data: string }
+  | { type: "document"; mime_type: "application/pdf"; data: string };
+
+async function runStructuredInteraction(params: {
+  systemInstruction: string;
+  input: InteractionInputPart[];
+  schema: Record<string, unknown>;
+  timeoutMs?: number;
+}): Promise<{ data: Record<string, unknown>; modelUsed: string }> {
+  const ai = getAiClient();
+  const models = resolveExtractionModels();
+  const timeoutMs = params.timeoutMs ?? EXTRACTION_TIMEOUT_MS;
+  let lastErr: unknown;
+
+  for (const modelName of models) {
+    const maxAttempts = 2;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        const interaction = await runWithTimeout(
+          ai.interactions.create({
+            model: modelName,
+            system_instruction: params.systemInstruction,
+            input: params.input as never,
+            generation_config: {
+              thinking_level: "low",
+            } as never,
+            response_format: {
+              type: "text",
+              mime_type: "application/json",
+              schema: params.schema,
+            } as never,
+            store: false,
+          }),
+          timeoutMs
+        );
+        const rawText = typeof interaction.output_text === "string" ? interaction.output_text : "";
+        const data = parseStrictJsonObject(rawText);
+        return { data, modelUsed: modelName };
+      } catch (err) {
+        lastErr = err;
+        if (err instanceof ExtractionMalformedJsonError) {
+          throw err;
+        }
+        const errName = err instanceof Error ? err.name : "";
+        if (errName === "TimeoutError" || isModelUnavailableError(err)) {
+          break;
+        }
+        if (isRetryableUpstreamError(err) && attempt === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 600));
+          continue;
+        }
+        if (isRetryableUpstreamError(err)) {
+          break;
+        }
+        throw err;
+      }
+    }
+  }
+  throw lastErr;
+}
 
 const INDIAN_MEDICINE_VOCAB = `Common Indian pharmacy medicines & terminology:
 Dolo 650, Calpol, Crocin Advance, Paracetamol IP, Augmentin 625 Duo, Moxikind-CV, Clavam, Amoxycillin + Clavulanic Acid,
@@ -243,94 +411,177 @@ Rules:
 }
 
 async function handleExtractInvoice(body: Record<string, unknown>): Promise<AiHandlerResult> {
-  const fileBase64 = typeof body.fileBase64 === "string" ? body.fileBase64 : undefined;
-  const mimeType = typeof body.mimeType === "string" ? body.mimeType : undefined;
-  const textContent = typeof body.textContent === "string" ? body.textContent : undefined;
-  const filename = typeof body.filename === "string" ? body.filename : undefined;
+  const validated = validateDocumentInput({
+    fileBase64: body.fileBase64,
+    mimeType: body.mimeType,
+    textContent: body.textContent,
+    filename: body.filename,
+  });
 
-  if (!fileBase64 && !textContent) {
-    return { status: 400, body: { error: "Please upload an invoice file or paste invoice text." } };
+  if (!validated.ok) {
+    return { status: validated.status, body: { error: validated.error } };
   }
 
-  const ai = getAiClient();
-  const prompt = `You are a medical pharmacy invoice extraction specialist in India.
-Extract the supplier invoice metadata and every medicine line item.
-${INDIAN_MEDICINE_VOCAB}
-Strict extraction rules:
-- expiryDate in YYYY-MM-DD (if month/year like 08/2027, use 2027-08-28). If unreadable or missing, return "" and include "expiryDate" in that item's uncertainFields.
-- If batchNumber, quantity, purchasePrice, or mrp is unreadable or missing, do NOT invent a number — return "" or 0 and add the field name to uncertainFields.
-- dosageForm as Tablet, Capsule, Syrup, Injection, Gel, Drops, or Powder.
-- Include packSize if printed (e.g., "15s", "10s", "100 ml").
-Filename: ${filename || "uploaded-invoice"}`;
-
-  const parts: Array<Record<string, unknown>> = [...buildMediaParts(fileBase64, mimeType)];
-  if (textContent) {
-    parts.push({ text: `Invoice / Spreadsheet Data:\n${textContent.slice(0, 20000)}` });
+  const inputParts: InteractionInputPart[] = [];
+  if (validated.base64Data && validated.mimeType) {
+    if (validated.kind === "pdf") {
+      inputParts.push({
+        type: "document",
+        mime_type: "application/pdf",
+        data: validated.base64Data,
+      });
+    } else {
+      inputParts.push({
+        type: "image",
+        mime_type: validated.mimeType,
+        data: validated.base64Data,
+      });
+    }
   }
-  parts.push({ text: prompt });
+  if (validated.textContent) {
+    inputParts.push({
+      type: "text",
+      text: `Invoice / CSV / Text Content:\n${validated.textContent.slice(0, 40000)}`,
+    });
+  }
+  inputParts.push({
+    type: "text",
+    text: `Extract the complete pharmacy purchase invoice header and every medicine line item from the attached document/text.
+Filename: ${validated.safeFilename}
+${INDIAN_MEDICINE_VOCAB}`,
+  });
 
-  const { response } = await generateWithFallback(ai, {
-    model: DEFAULT_MODEL,
-    contents: [{ role: "user", parts: parts as never }],
-    config: {
-      responseMimeType: "application/json",
-      responseJsonSchema: {
+  const systemInstruction = `You are a strict Indian pharmacy purchase-invoice extraction engine.
+Your output will be reviewed by a licensed pharmacist before updating stock.
+
+NON-NEGOTIABLE EXTRACTION RULES:
+1. Return null for ANY header or line field that is absent, blank, cropped, or unreadable. NEVER invent, guess, or fabricate values.
+2. Preserve rawPrintedName EXACTLY as written on the invoice; put a clean normalized name in brandName only when clearly legible.
+3. Preserve packSize (e.g. "15 Tablets / Strip", "100 ml Bottle") and unit (e.g. "Strip", "Box", "Bottle", "Vial"). NEVER convert strips/boxes into tablet counts or assume quantity means tablets.
+4. Keep batchNumber, expiryDate (YYYY-MM-DD when readable; if MM/YY, use last day of that month), quantity, freeQuantity, purchasePrice (PTR/rate per billed unit), mrp, discountPercent, gstPercent, and lineTotal strictly faithful to the document.
+5. Extract printedBarcode ONLY if digits are clearly printed on the invoice line. Never invent barcodes or catalogue IDs.
+6. Flag EVERY doubtful, smeared, partially obscured, or missing critical field in uncertainFields (e.g. ["batchNumber","expiryDate","mrp"]).
+7. Set confidence.level honestly to "high", "medium", or "low" with an optional 0..1 score (advisory only).`;
+
+  const invoiceSchema: Record<string, unknown> = {
+    type: "object",
+    properties: {
+      header: {
         type: "object",
         properties: {
-          invoiceNumber: { type: "string" },
-          supplierName: { type: "string" },
-          invoiceDate: { type: "string" },
-          totalAmount: { type: "number" },
-          notes: { type: "string" },
-          items: {
-            type: "array",
-            items: {
+          supplierName: { type: ["string", "null"] },
+          supplierGstin: { type: ["string", "null"] },
+          supplierDrugLicence: { type: ["string", "null"] },
+          invoiceNumber: { type: ["string", "null"] },
+          invoiceDate: { type: ["string", "null"] },
+          poReference: { type: ["string", "null"] },
+          subtotal: { type: ["number", "null"] },
+          taxableValue: { type: ["number", "null"] },
+          cgst: { type: ["number", "null"] },
+          sgst: { type: ["number", "null"] },
+          igst: { type: ["number", "null"] },
+          totalAmount: { type: ["number", "null"] },
+        },
+        required: [
+          "supplierName",
+          "supplierGstin",
+          "supplierDrugLicence",
+          "invoiceNumber",
+          "invoiceDate",
+          "poReference",
+          "subtotal",
+          "taxableValue",
+          "cgst",
+          "sgst",
+          "igst",
+          "totalAmount",
+        ],
+      },
+      items: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            rawPrintedName: { type: ["string", "null"] },
+            brandName: { type: ["string", "null"] },
+            genericComposition: { type: ["string", "null"] },
+            strength: { type: ["string", "null"] },
+            dosageForm: { type: ["string", "null"] },
+            packSize: { type: ["string", "null"] },
+            unit: { type: ["string", "null"] },
+            manufacturer: { type: ["string", "null"] },
+            printedBarcode: { type: ["string", "null"] },
+            batchNumber: { type: ["string", "null"] },
+            expiryDate: { type: ["string", "null"] },
+            quantity: { type: ["number", "null"] },
+            freeQuantity: { type: ["number", "null"] },
+            purchasePrice: { type: ["number", "null"] },
+            mrp: { type: ["number", "null"] },
+            discountPercent: { type: ["number", "null"] },
+            gstPercent: { type: ["number", "null"] },
+            lineTotal: { type: ["number", "null"] },
+            uncertainFields: { type: "array", items: { type: "string" } },
+            confidence: {
               type: "object",
               properties: {
-                brandName: { type: "string" },
-                composition: { type: "string" },
-                strength: { type: "string" },
-                dosageForm: { type: "string" },
-                packSize: { type: "string" },
-                manufacturer: { type: "string" },
-                batchNumber: { type: "string" },
-                expiryDate: { type: "string" },
-                quantity: { type: "number" },
-                purchasePrice: { type: "number" },
-                mrp: { type: "number" },
-                confidenceNote: { type: "string" },
-                uncertainFields: { type: "array", items: { type: "string" } },
+                level: { type: "string", enum: ["high", "medium", "low", "unknown"] },
+                score: { type: ["number", "null"] },
+                note: { type: ["string", "null"] },
               },
-              required: [
-                "brandName",
-                "composition",
-                "strength",
-                "dosageForm",
-                "batchNumber",
-                "expiryDate",
-                "quantity",
-                "purchasePrice",
-                "mrp",
-                "uncertainFields",
-              ],
+              required: ["level", "score"],
             },
           },
+          required: [
+            "rawPrintedName",
+            "brandName",
+            "batchNumber",
+            "expiryDate",
+            "quantity",
+            "purchasePrice",
+            "mrp",
+            "uncertainFields",
+            "confidence",
+          ],
         },
-        required: ["invoiceNumber", "supplierName", "invoiceDate", "totalAmount", "items"],
+      },
+      notes: { type: ["string", "null"] },
+      rawDocumentNote: { type: ["string", "null"] },
+      confidence: {
+        type: "object",
+        properties: {
+          level: { type: "string", enum: ["high", "medium", "low", "unknown"] },
+          score: { type: ["number", "null"] },
+          note: { type: ["string", "null"] },
+        },
+        required: ["level", "score"],
       },
     },
+    required: ["header", "items", "confidence"],
+  };
+
+  const { data, modelUsed } = await runStructuredInteraction({
+    systemInstruction,
+    input: inputParts,
+    schema: invoiceSchema,
   });
 
-  const parsed = parseJsonResponse(extractTextParts(response), {
-    invoiceNumber: "",
-    supplierName: "",
-    invoiceDate: "",
-    totalAmount: 0,
-    notes: "",
-    items: [],
+  const normalized = validateAndNormalizeInvoiceResult(data, {
+    sourceKind: validated.kind,
+    isDemoExtraction: false,
+    modelUsed,
   });
 
-  return { status: 200, body: parsed };
+  return {
+    status: 200,
+    body: {
+      ...normalized,
+      // Backward-compatible top-level aliases for any existing consumers
+      invoiceNumber: normalized.header.invoiceNumber || "",
+      supplierName: normalized.header.supplierName || "",
+      invoiceDate: normalized.header.invoiceDate || "",
+      totalAmount: normalized.header.totalAmount ?? 0,
+    },
+  };
 }
 
 async function handleTranscribeAudio(body: Record<string, unknown>): Promise<AiHandlerResult> {
@@ -483,84 +734,161 @@ Rules:
 }
 
 async function handleScanPrescription(body: Record<string, unknown>): Promise<AiHandlerResult> {
-  const fileBase64 = typeof body.fileBase64 === "string" ? body.fileBase64 : undefined;
-  const mimeType = typeof body.mimeType === "string" ? body.mimeType : undefined;
-  const textContent = typeof body.textContent === "string" ? body.textContent : undefined;
-
-  if (!fileBase64 && !textContent) {
-    return { status: 400, body: { error: "Please upload a prescription image/PDF or enter text." } };
-  }
-
-  const ai = getAiClient();
-  const parts: Array<Record<string, unknown>> = [...buildMediaParts(fileBase64, mimeType)];
-  if (textContent) {
-    parts.push({ text: `Prescription note: ${textContent}` });
-  }
-  parts.push({
-    text: `Extract ONLY legible medicine names, written strength, and dosage form from this prescription for pharmacy stock availability lookup.
-${INDIAN_MEDICINE_VOCAB}
-STRICT SAFEGUARDS:
-- Do NOT diagnose, prescribe, treat, or suggest clinical substitutions or alternative medicines.
-- Do NOT guess illegible handwriting. Put unclear or partially legible entries in uncertainItems instead of guessing.
-- Mark legibility as "clear" or "uncertain" honestly.`,
+  const validated = validateDocumentInput({
+    fileBase64: body.fileBase64,
+    mimeType: body.mimeType,
+    textContent: body.textContent,
+    filename: body.filename,
   });
 
-  const { response } = await generateWithFallback(ai, {
-    model: DEFAULT_MODEL,
-    contents: [{ role: "user", parts: parts as never }],
-    config: {
-      responseMimeType: "application/json",
-      responseJsonSchema: {
+  if (!validated.ok) {
+    return { status: validated.status, body: { error: validated.error } };
+  }
+
+  const inputParts: InteractionInputPart[] = [];
+  if (validated.base64Data && validated.mimeType) {
+    if (validated.kind === "pdf") {
+      inputParts.push({
+        type: "document",
+        mime_type: "application/pdf",
+        data: validated.base64Data,
+      });
+    } else {
+      inputParts.push({
+        type: "image",
+        mime_type: validated.mimeType,
+        data: validated.base64Data,
+      });
+    }
+  }
+  if (validated.textContent) {
+    inputParts.push({
+      type: "text",
+      text: `Prescription text:\n${validated.textContent.slice(0, 20000)}`,
+    });
+  }
+  inputParts.push({
+    type: "text",
+    text: `Read ONLY clearly legible medicines and written instructions from this prescription for pharmacy availability lookup.
+${INDIAN_MEDICINE_VOCAB}`,
+  });
+
+  const systemInstruction = `You are a careful prescription text-reading assistant for medicine availability lookup only.
+
+CRITICAL SAFETY RULES:
+1. NEVER diagnose, prescribe, give treatment advice, verify clinical safety, or suggest alternative/substitute medicines.
+2. NEVER guess illegible handwriting. Any unclear or smeared line MUST go into uncertainItems (or set isIllegible: true) instead of guessing a medicine name.
+3. NEVER infer, assume, or complete missing dosage instructions, frequency, or duration. If a line does not clearly state dosageInstructions, frequency, duration, or otherInstructions, return null!
+4. Preserve release profile suffixes verbatim when written (e.g. "PR", "SR", "ER", "EC", "IR", "Advance", "Fast"). Never merge or normalize "PR" into "SR" or vice versa.
+5. Set confidence.level honestly ("high", "medium", "low", "unknown") and list any doubtful field in uncertainFields.
+6. Never invent catalogue IDs or barcodes.`;
+
+  const prescriptionSchema: Record<string, unknown> = {
+    type: "object",
+    properties: {
+      detectedTextSummary: { type: ["string", "null"] },
+      medicines: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            rawText: { type: "string" },
+            brandName: { type: ["string", "null"] },
+            genericComposition: { type: ["string", "null"] },
+            strength: { type: ["string", "null"] },
+            dosageForm: { type: ["string", "null"] },
+            releaseProfile: { type: ["string", "null"] },
+            dosageInstructions: { type: ["string", "null"] },
+            frequency: { type: ["string", "null"] },
+            duration: { type: ["string", "null"] },
+            otherInstructions: { type: ["string", "null"] },
+            searchKeyword: { type: ["string", "null"] },
+            isIllegible: { type: "boolean" },
+            uncertainFields: { type: "array", items: { type: "string" } },
+            confidence: {
+              type: "object",
+              properties: {
+                level: { type: "string", enum: ["high", "medium", "low", "unknown"] },
+                score: { type: ["number", "null"] },
+                note: { type: ["string", "null"] },
+              },
+              required: ["level", "score"],
+            },
+          },
+          required: [
+            "rawText",
+            "brandName",
+            "dosageInstructions",
+            "frequency",
+            "duration",
+            "isIllegible",
+            "uncertainFields",
+            "confidence",
+          ],
+        },
+      },
+      uncertainItems: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            rawSnippet: { type: "string" },
+            reason: { type: "string" },
+            confidence: {
+              type: "object",
+              properties: {
+                level: { type: "string", enum: ["high", "medium", "low", "unknown"] },
+                score: { type: ["number", "null"] },
+              },
+              required: ["level", "score"],
+            },
+          },
+          required: ["rawSnippet", "reason"],
+        },
+      },
+      confidence: {
         type: "object",
         properties: {
-          detectedTextSummary: { type: "string" },
-          extractedMedicines: {
-            type: "array",
-            items: {
-              type: "object",
-              properties: {
-                brandOrWrittenName: { type: "string" },
-                likelyComposition: { type: "string" },
-                strength: { type: "string" },
-                dosageForm: { type: "string" },
-                searchKeyword: { type: "string" },
-                legibility: { type: "string", enum: ["clear", "uncertain"] },
-              },
-              required: [
-                "brandOrWrittenName",
-                "likelyComposition",
-                "searchKeyword",
-                "legibility",
-              ],
-            },
-          },
-          uncertainItems: {
-            type: "array",
-            items: {
-              type: "object",
-              properties: {
-                rawSnippet: { type: "string" },
-                reason: { type: "string" },
-              },
-              required: ["rawSnippet", "reason"],
-            },
-          },
-          pharmacistReviewNote: { type: "string" },
+          level: { type: "string", enum: ["high", "medium", "low", "unknown"] },
+          score: { type: ["number", "null"] },
         },
-        required: ["extractedMedicines", "uncertainItems", "pharmacistReviewNote"],
+        required: ["level", "score"],
       },
     },
+    required: ["medicines", "uncertainItems", "confidence"],
+  };
+
+  const { data, modelUsed } = await runStructuredInteraction({
+    systemInstruction,
+    input: inputParts,
+    schema: prescriptionSchema,
   });
 
-  const parsed = parseJsonResponse(extractTextParts(response), {
-    detectedTextSummary: "",
-    extractedMedicines: [],
-    uncertainItems: [],
-    pharmacistReviewNote:
-      "For medicine availability lookup only. Please confirm each medicine name yourself and verify with a licensed pharmacist before dispensing; no diagnosis or medical substitution is provided.",
+  const normalized = validateAndNormalizePrescriptionResult(data, {
+    sourceKind: validated.kind,
+    isDemoExtraction: false,
+    modelUsed,
   });
 
-  return { status: 200, body: parsed };
+  // Provide backward-compatible aliases alongside the strict PrescriptionExtractionResult contract.
+  const extractedMedicines = normalized.medicines.map((m) => ({
+    brandOrWrittenName: m.brandName,
+    likelyComposition: m.genericComposition || "",
+    strength: m.strength || undefined,
+    dosageForm: m.dosageForm || undefined,
+    releaseProfile: m.releaseProfile || undefined,
+    searchKeyword: m.searchKeyword,
+    legibility: m.status === "needs_review" || m.confidence.level === "low" ? "uncertain" : "clear",
+  }));
+
+  return {
+    status: 200,
+    body: {
+      ...normalized,
+      extractedMedicines,
+      pharmacistReviewNote: PRESCRIPTION_SAFETY_DISCLAIMER,
+    },
+  };
 }
 
 async function handleInterpretPoolDemand(body: Record<string, unknown>): Promise<AiHandlerResult> {
@@ -1330,21 +1658,34 @@ export async function handleAiAction(
         return { status: 404, body: { error: `Unknown AI endpoint: ${action}` } };
     }
   } catch (error) {
-    console.error(`AI action "${action}" error:`, error instanceof Error ? error.message : error);
+    // Log error class/message without ever logging uploaded images, PDFs, or prescription text.
+    const safeAction = action.replace(/[^a-z0-9-]/gi, "").slice(0, 40) || "unknown";
+    const errName = error instanceof Error ? error.name : "Error";
+    const rawMsg = error instanceof Error ? error.message : "";
+    console.error(`AI action "${safeAction}" failed (${errName})`);
+
     let status = 500;
     let publicMessage = "Assistant service is temporarily unavailable. Please try again.";
-    const rawMsg = error instanceof Error ? error.message : "";
 
-    if (rawMsg.includes("GEMINI_API_KEY is not configured")) {
+    if (error instanceof ExtractionMalformedJsonError) {
+      status = 502;
+      publicMessage = error.message;
+    } else if (rawMsg.includes("GEMINI_API_KEY is not configured")) {
       status = 503;
       publicMessage = "Live AI service is not configured right now.";
-    } else if (rawMsg.includes("TimeoutError") || rawMsg.includes("aborted")) {
+    } else if (rawMsg.includes("TimeoutError") || rawMsg.includes("aborted") || errName === "TimeoutError") {
       status = 504;
-      publicMessage = "Request timed out. Please try again.";
+      publicMessage = "AI extraction timed out. Please retry with a clearer, smaller file or try again.";
     } else if (rawMsg.includes("429") || rawMsg.includes("RESOURCE_EXHAUSTED")) {
       status = 429;
       publicMessage = "AI request limit reached. Please wait a moment and try again.";
-    } else if (rawMsg.includes("403") || rawMsg.includes("PERMISSION_DENIED") || rawMsg.includes("API_KEY_INVALID")) {
+    } else if (
+      rawMsg.includes("403") ||
+      rawMsg.includes("401") ||
+      rawMsg.includes("PERMISSION_DENIED") ||
+      rawMsg.includes("API_KEY_INVALID") ||
+      rawMsg.toLowerCase().includes("api key not valid")
+    ) {
       status = 503;
       publicMessage = "Live AI service credentials are unavailable right now.";
     }

@@ -4,22 +4,42 @@ import type { FontScale, ThemeMode } from '../types/account';
 const THEME_STORAGE_KEY = 'fairmeds_theme_mode';
 const FONT_SCALE_STORAGE_KEY = 'fairmeds_font_scale';
 
+export const FONT_SCALE_ORDER: FontScale[] = ['xs', 'sm', 'md', 'lg', 'xl'];
+
 export const FONT_SCALE_PX: Record<FontScale, number> = {
-  smaller: 16,
-  default: 18,
-  larger: 20,
+  xs: 14,
+  sm: 15,
+  md: 16,
+  lg: 18,
+  xl: 20,
 };
+
+export const FONT_SCALE_LABELS: Record<FontScale, { en: string; hi: string; px: number }> = {
+  xs: { en: 'Compact', hi: 'संक्षिप्त', px: 14 },
+  sm: { en: 'Small', hi: 'छोटा', px: 15 },
+  md: { en: 'Default', hi: 'डिफ़ॉल्ट', px: 16 },
+  lg: { en: 'Large', hi: 'बड़ा', px: 18 },
+  xl: { en: 'Extra large', hi: 'अतिरिक्त बड़ा', px: 20 },
+};
+
+export function normalizeFontScale(raw: string | null | undefined, legacyLargeText?: boolean): FontScale {
+  if (raw === 'xs' || raw === 'sm' || raw === 'md' || raw === 'lg' || raw === 'xl') {
+    return raw;
+  }
+  // Safe migration from previous 3-level keys
+  if (raw === 'smaller') return 'sm';
+  if (raw === 'default') return 'md';
+  if (raw === 'larger') return 'lg';
+  return legacyLargeText ? 'lg' : 'md';
+}
 
 export function loadStoredFontScale(legacyLargeText?: boolean): FontScale {
   try {
     const saved = window.localStorage.getItem(FONT_SCALE_STORAGE_KEY);
-    if (saved === 'smaller' || saved === 'default' || saved === 'larger') {
-      return saved;
-    }
+    return normalizeFontScale(saved, legacyLargeText);
   } catch {
-    // ignore storage errors
+    return legacyLargeText ? 'lg' : 'md';
   }
-  return legacyLargeText ? 'larger' : 'default';
 }
 
 export function applyRootFontScale(scale: FontScale) {
@@ -48,8 +68,8 @@ export function useFontScale(legacyLargeText?: boolean) {
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key !== FONT_SCALE_STORAGE_KEY) return;
-      if (e.newValue === 'smaller' || e.newValue === 'default' || e.newValue === 'larger') {
-        setFontScale(e.newValue);
+      if (e.newValue) {
+        setFontScale(normalizeFontScale(e.newValue));
       }
     };
     window.addEventListener('storage', onStorage);
@@ -84,10 +104,11 @@ export function applyRootTheme(resolved: 'light' | 'dark') {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   root.setAttribute('data-theme', resolved);
+  root.classList.toggle('dark', resolved === 'dark');
   root.style.colorScheme = resolved;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute('content', resolved === 'dark' ? '#121915' : '#F3EDE2');
+    meta.setAttribute('content', resolved === 'dark' ? '#0A171C' : '#F2F0E8');
   }
 }
 

@@ -38,6 +38,34 @@ export function isBatchActiveForExpiry(batch: MedicineBatch): boolean {
   return batch.quantity > 0 && batch.status !== 'rescued' && batch.status !== 'returned';
 }
 
+/**
+ * Strict allow-list of batch statuses eligible to count as sellable inventory.
+ * Excludes expired, returned, rescued, and any future non-sellable statuses
+ * (e.g. quarantined or written-off) without changing the existing Firestore schema.
+ */
+const SELLABLE_BATCH_STATUSES = new Set<string>(['active', 'near_expiry']);
+
+export function isBatchSellable(
+  batch: Pick<MedicineBatch, 'quantity' | 'status' | 'expiryDate'>,
+  nowMs: number = Date.now()
+): boolean {
+  if (batch.quantity <= 0) return false;
+  if (!SELLABLE_BATCH_STATUSES.has(batch.status)) return false;
+  // Matches classifyBatchExpiry(): daysLeft <= 0 is expired and must not count as sellable.
+  return getBatchDaysUntil(batch.expiryDate, nowMs) > 0;
+}
+
+export function calculateSellableStockQty(
+  batches: readonly Pick<MedicineBatch, 'medicineId' | 'quantity' | 'status' | 'expiryDate'>[],
+  medicineId?: string,
+  nowMs: number = Date.now()
+): number {
+  return batches.reduce((sum, batch) => {
+    if (medicineId !== undefined && batch.medicineId !== medicineId) return sum;
+    return isBatchSellable(batch, nowMs) ? sum + batch.quantity : sum;
+  }, 0);
+}
+
 export function classifyMedicineStock(medicine: MedicineItem): MedicineStockBucket {
   if (medicine.totalQty <= 0) return 'out';
   if (medicine.totalQty <= medicine.reorderThreshold) return 'low';

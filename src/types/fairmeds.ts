@@ -201,12 +201,19 @@ export interface ExtractedInvoiceItem {
   strength: string;
   dosageForm: string;
   packSize?: string;
+  unit?: string;
   manufacturer: string;
+  printedBarcode?: string;
+  catalogueId?: string;
   batchNumber: string;
   expiryDate: string;
   quantity: number;
+  freeQuantity?: number;
   purchasePrice: number;
   mrp: number;
+  discountPercent?: number;
+  gstPercent?: number;
+  lineTotal?: number;
   confidenceNote?: string;
   uncertainFields?: string[];
 }

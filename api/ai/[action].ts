@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { handleAiAction } from "../../src/server/aiService.ts";
+import { handleAiAction } from "../../src/server/aiService";
 
 interface VercelRequestLike extends IncomingMessage {
   body?: unknown;
@@ -11,16 +11,31 @@ interface VercelResponseLike extends ServerResponse {
   json: (data: unknown) => void;
 }
 
+const MAX_RAW_BODY_BYTES = 16 * 1024 * 1024; // 16 MB JSON limit (accommodates 10 MB base64 document)
+
 async function readJsonBody(req: VercelRequestLike): Promise<Record<string, unknown>> {
-  if (req.body && typeof req.body === "object") {
+  if (req.body && typeof req.body === "object" && !Array.isArray(req.body)) {
     return req.body as Record<string, unknown>;
   }
   if (typeof req.body === "string" && req.body.trim()) {
+    if (Buffer.byteLength(req.body, "utf8") > MAX_RAW_BODY_BYTES) {
+      const err = new Error("Payload too large. Please upload a file under 10 MB.");
+      err.name = "PayloadTooLargeError";
+      throw err;
+    }
     return JSON.parse(req.body) as Record<string, unknown>;
   }
   const chunks: Buffer[] = [];
+  let totalBytes = 0;
   for await (const chunk of req) {
-    chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+    const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+    totalBytes += buf.length;
+    if (totalBytes > MAX_RAW_BODY_BYTES) {
+      const err = new Error("Payload too large. Please upload a file under 10 MB.");
+      err.name = "PayloadTooLargeError";
+      throw err;
+    }
+    chunks.push(buf);
   }
   const raw = Buffer.concat(chunks).toString("utf8").trim();
   if (!raw) return {};
@@ -57,7 +72,14 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
     const result = await handleAiAction(action, body);
     sendJson(res, result.status, result.body);
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Invalid request payload.";
+    if (error instanceof Error && error.name === "PayloadTooLargeError") {
+      sendJson(res, 413, { error: error.message });
+      return;
+    }
+    const message =
+      error instanceof SyntaxError
+        ? "Malformed JSON request payload."
+        : "Invalid request payload.";
     sendJson(res, 400, { error: message });
   }
 }

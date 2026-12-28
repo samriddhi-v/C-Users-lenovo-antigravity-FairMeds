@@ -33,26 +33,28 @@ interface BarDatum {
   color: string;
 }
 
-const HorizontalBarChart: React.FC<{ data: BarDatum[]; emptyLabel: string }> = ({
-  data,
-  emptyLabel,
-}) => {
+const HorizontalBarChart: React.FC<{
+  title: string;
+  data: BarDatum[];
+  emptyLabel: string;
+}> = ({ title, data, emptyLabel }) => {
   const max = Math.max(1, ...data.map((d) => d.value));
   const total = data.reduce((s, d) => s + d.value, 0);
   if (total === 0) {
     return <p className="text-sm text-[var(--fm-muted)] py-6 text-center">{emptyLabel}</p>;
   }
+  const summary = `${title}: ${data.map((d) => `${d.label} ${d.value}`).join(', ')}`;
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" role="img" aria-label={summary}>
       {data.map((d) => {
         const pct = Math.max(0, Math.round((d.value / max) * 100));
         return (
           <div key={d.label} className="space-y-1">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-[var(--fm-text-soft)] truncate">{d.label}</span>
-              <span className="font-semibold tabular-nums text-[var(--fm-text)]">{d.value}</span>
+            <div className="flex items-center justify-between gap-3 text-xs">
+              <span className="text-[var(--fm-text-soft)] truncate min-w-0">{d.label}</span>
+              <span className="font-semibold tabular-nums text-[var(--fm-text)] shrink-0">{d.value}</span>
             </div>
-            <div className="h-2.5 rounded-full bg-[var(--fm-surface-2)] overflow-hidden">
+            <div className="h-2.5 rounded-full bg-[var(--fm-chart-track)] overflow-hidden">
               <div
                 className="h-full rounded-full transition-all duration-300"
                 style={{ width: `${pct}%`, backgroundColor: d.color }}
@@ -207,28 +209,40 @@ export const ClinicReportsPage: React.FC<ClinicReportsPageProps> = ({ lang, clin
   };
 
   const stockHealthBars: BarDatum[] = [
-    { label: hi ? 'पर्याप्त स्टॉक' : 'Healthy stock', value: analytics.healthy, color: '#315B4B' },
-    { label: hi ? 'कम स्टॉक' : 'Low stock', value: analytics.low, color: '#D0B17B' },
-    { label: hi ? 'खत्म (0)' : 'Out of stock', value: analytics.out, color: '#B96F58' },
+    { label: hi ? 'पर्याप्त स्टॉक' : 'Healthy stock', value: analytics.healthy, color: 'var(--fm-chart-healthy)' },
+    { label: hi ? 'कम स्टॉक' : 'Low stock', value: analytics.low, color: 'var(--fm-chart-warn)' },
+    { label: hi ? 'खत्म (0)' : 'Out of stock', value: analytics.out, color: 'var(--fm-chart-danger)' },
   ];
 
   const expiryBars: BarDatum[] = [
-    { label: hi ? 'समाप्त' : 'Expired', value: analytics.expCounts.expired, color: '#B96F58' },
-    { label: hi ? `${expiryWindow} दिन में समाप्त` : `Expiring ≤ ${expiryWindow}d`, value: analytics.expCounts.expiring_soon, color: '#D0B17B' },
-    { label: hi ? 'पृथक' : 'Quarantined', value: analytics.expCounts.quarantined, color: '#8A806E' },
-    { label: hi ? 'सुरक्षित' : 'Safe', value: analytics.expCounts.safe, color: '#315B4B' },
+    { label: hi ? 'समाप्त' : 'Expired', value: analytics.expCounts.expired, color: 'var(--fm-chart-danger)' },
+    { label: hi ? `${expiryWindow} दिन में समाप्त` : `Expiring ≤ ${expiryWindow}d`, value: analytics.expCounts.expiring_soon, color: 'var(--fm-chart-warn)' },
+    { label: hi ? 'पृथक' : 'Quarantined', value: analytics.expCounts.quarantined, color: 'var(--fm-chart-axis)' },
+    { label: hi ? 'सुरक्षित' : 'Safe', value: analytics.expCounts.safe, color: 'var(--fm-chart-healthy)' },
   ];
 
   const movementBars: BarDatum[] = Array.from(analytics.moveCounts.entries()).map(([k, v]) => ({
     label: CLINIC_STOCK_ACTION_LABELS[k as keyof typeof CLINIC_STOCK_ACTION_LABELS]?.[lang] || k,
     value: v,
-    color: k === 'receive' || k === 'transfer_in' ? '#315B4B' : k === 'dispense' ? '#4E7262' : '#B96F58',
+    color:
+      k === 'receive' || k === 'transfer_in'
+        ? 'var(--fm-chart-healthy)'
+        : k === 'dispense'
+        ? 'var(--fm-chart-secondary)'
+        : 'var(--fm-chart-danger)',
   }));
 
   const reqBars: BarDatum[] = Array.from(analytics.reqCounts.entries()).map(([k, v]) => ({
     label: CLINIC_REQ_STATUS_LABELS[k as keyof typeof CLINIC_REQ_STATUS_LABELS]?.[lang] || k,
     value: v,
-    color: k === 'fulfilled' ? '#315B4B' : k === 'approved' ? '#5E8070' : k === 'cancelled' ? '#B96F58' : '#D0B17B',
+    color:
+      k === 'fulfilled'
+        ? 'var(--fm-chart-healthy)'
+        : k === 'approved'
+        ? 'var(--fm-chart-secondary)'
+        : k === 'cancelled'
+        ? 'var(--fm-chart-danger)'
+        : 'var(--fm-chart-warn)',
   }));
 
   const emptyText = hi ? 'चार्ट के लिए अभी पर्याप्त डेटा नहीं है।' : 'No records recorded yet.';
@@ -237,7 +251,7 @@ export const ClinicReportsPage: React.FC<ClinicReportsPageProps> = ({ lang, clin
     <div className="space-y-6 fm-enter">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className={CLINIC_SECTION_HEADING}>
+          <h1 className={`${CLINIC_SECTION_HEADING} break-words`}>
             {hi ? 'क्लिनिक रिपोर्ट व निर्यात' : 'Reports & exports'}
           </h1>
           <p className="text-sm text-[var(--fm-muted)] mt-1">
@@ -252,21 +266,21 @@ export const ClinicReportsPage: React.FC<ClinicReportsPageProps> = ({ lang, clin
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className={`${CLINIC_CARD} p-4`}>
           <p className="text-xs text-[var(--fm-muted)]">{hi ? 'कुल यूनिट स्टॉक' : 'Total stock units'}</p>
-          <p className="text-2xl font-semibold tabular-nums mt-1">{analytics.totalUnits}</p>
+          <p className="font-display text-2xl font-semibold tabular-nums mt-1">{analytics.totalUnits}</p>
         </div>
         <div className={`${CLINIC_CARD} p-4`}>
           <p className="text-xs text-[var(--fm-muted)]">{hi ? 'एक्सपायरी जोखिम मूल्य' : 'At-risk batch value'}</p>
-          <p className="text-2xl font-semibold tabular-nums mt-1">
+          <p className="font-display text-2xl font-semibold tabular-nums mt-1 break-words">
             {formatInr(analytics.expValues.expired + analytics.expValues.expiring_soon)}
           </p>
         </div>
         <div className={`${CLINIC_CARD} p-4`}>
           <p className="text-xs text-[var(--fm-muted)]">{hi ? 'कुल स्टॉक मूवमेंट' : 'Logged movements'}</p>
-          <p className="text-2xl font-semibold tabular-nums mt-1">{clinic.stockLogs.length}</p>
+          <p className="font-display text-2xl font-semibold tabular-nums mt-1">{clinic.stockLogs.length}</p>
         </div>
         <div className={`${CLINIC_CARD} p-4`}>
           <p className="text-xs text-[var(--fm-muted)]">{hi ? 'कुल खरीद मूल्य' : 'PO value (active)'}</p>
-          <p className="text-2xl font-semibold tabular-nums mt-1">
+          <p className="font-display text-2xl font-semibold tabular-nums mt-1 break-words">
             {analytics.totalPoSpend > 0 ? formatInr(analytics.totalPoSpend) : '—'}
           </p>
         </div>
@@ -302,35 +316,51 @@ export const ClinicReportsPage: React.FC<ClinicReportsPageProps> = ({ lang, clin
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <section className={`${CLINIC_CARD} p-5 space-y-3`}>
           <div className="flex items-center gap-2">
-            <BarChart3 className="w-4 h-4 text-[var(--fm-accent)]" />
-            <h2 className="text-base font-semibold">{hi ? 'स्टॉक स्वास्थ्य' : 'Inventory health'}</h2>
+            <BarChart3 className="w-4 h-4 text-[var(--fm-chart-healthy)]" />
+            <h2 className="font-display text-base font-semibold">{hi ? 'स्टॉक स्वास्थ्य' : 'Inventory health'}</h2>
           </div>
-          <HorizontalBarChart data={stockHealthBars} emptyLabel={emptyText} />
+          <HorizontalBarChart
+            title={hi ? 'स्टॉक स्वास्थ्य' : 'Inventory health'}
+            data={stockHealthBars}
+            emptyLabel={emptyText}
+          />
         </section>
 
         <section className={`${CLINIC_CARD} p-5 space-y-3`}>
           <div className="flex items-center gap-2">
-            <BarChart3 className="w-4 h-4 text-[var(--fm-warn)]" />
-            <h2 className="text-base font-semibold">{hi ? 'एक्सपायरी वितरण (बैच)' : 'Expiry exposure (batches)'}</h2>
+            <BarChart3 className="w-4 h-4 text-[var(--fm-chart-warn)]" />
+            <h2 className="font-display text-base font-semibold">{hi ? 'एक्सपायरी वितरण (बैच)' : 'Expiry exposure (batches)'}</h2>
           </div>
-          <HorizontalBarChart data={expiryBars} emptyLabel={emptyText} />
+          <HorizontalBarChart
+            title={hi ? 'एक्सपायरी वितरण' : 'Expiry exposure'}
+            data={expiryBars}
+            emptyLabel={emptyText}
+          />
         </section>
 
         <section className={`${CLINIC_CARD} p-5 space-y-3`}>
-          <h2 className="text-base font-semibold">{hi ? 'स्टॉक मूवमेंट (यूनिट)' : 'Stock movement volume (units)'}</h2>
-          <HorizontalBarChart data={movementBars} emptyLabel={emptyText} />
+          <h2 className="font-display text-base font-semibold">{hi ? 'स्टॉक मूवमेंट (यूनिट)' : 'Stock movement volume (units)'}</h2>
+          <HorizontalBarChart
+            title={hi ? 'स्टॉक मूवमेंट' : 'Stock movement volume'}
+            data={movementBars}
+            emptyLabel={emptyText}
+          />
         </section>
 
         <section className={`${CLINIC_CARD} p-5 space-y-3`}>
-          <h2 className="text-base font-semibold">{hi ? 'आवश्यकता पूर्ति स्थिति' : 'Requirement fulfilment'}</h2>
-          <HorizontalBarChart data={reqBars} emptyLabel={emptyText} />
+          <h2 className="font-display text-base font-semibold">{hi ? 'आवश्यकता पूर्ति स्थिति' : 'Requirement fulfilment'}</h2>
+          <HorizontalBarChart
+            title={hi ? 'आवश्यकता पूर्ति स्थिति' : 'Requirement fulfilment'}
+            data={reqBars}
+            emptyLabel={emptyText}
+          />
         </section>
       </div>
 
       {/* Category summary table */}
       <section className={`${CLINIC_CARD} overflow-hidden`}>
         <div className="p-4 border-b border-[var(--fm-border)]">
-          <h2 className="text-base font-semibold">{hi ? 'श्रेणी अनुसार इन्वेंटरी' : 'Inventory by category'}</h2>
+          <h2 className="font-display text-base font-semibold">{hi ? 'श्रेणी अनुसार इन्वेंटरी' : 'Inventory by category'}</h2>
         </div>
         {clinic.medicines.length === 0 ? (
           <p className="text-sm text-[var(--fm-muted)] py-8 text-center">{emptyText}</p>
@@ -338,7 +368,7 @@ export const ClinicReportsPage: React.FC<ClinicReportsPageProps> = ({ lang, clin
           <div className="overflow-x-auto">
             <table className="w-full border-collapse">
               <thead>
-                <tr className="bg-[var(--fm-surface-2)]/60">
+                <tr className="bg-[var(--fm-surface-alt)]">
                   <th className={CLINIC_TABLE_TH}>{hi ? 'श्रेणी' : 'Category'}</th>
                   <th className={CLINIC_TABLE_TH}>{hi ? 'दवाइयाँ' : 'Medicines'}</th>
                   <th className={CLINIC_TABLE_TH}>{hi ? 'कुल यूनिट' : 'Units'}</th>
@@ -353,7 +383,7 @@ export const ClinicReportsPage: React.FC<ClinicReportsPageProps> = ({ lang, clin
                     return acc;
                   }, {})
                 ).map(([cat, stats]) => (
-                  <tr key={cat}>
+                  <tr key={cat} className="hover:bg-[var(--fm-hover)] transition-colors">
                     <td className={CLINIC_TABLE_TD}>
                       {CLINIC_CATEGORY_LABELS[cat as keyof typeof CLINIC_CATEGORY_LABELS]?.[lang] || cat}
                     </td>
@@ -370,13 +400,22 @@ export const ClinicReportsPage: React.FC<ClinicReportsPageProps> = ({ lang, clin
       {/* Procurement order history table */}
       {clinic.supplierOrders.length > 0 && (
         <section className={`${CLINIC_CARD} overflow-hidden`}>
-          <div className="p-4 border-b border-[var(--fm-border)]">
-            <h2 className="text-base font-semibold">{hi ? 'हाल के आपूर्तिकर्ता ऑर्डर' : 'Procurement order summary'}</h2>
+          <div className="p-4 border-b border-[var(--fm-border)] flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-base font-semibold">{hi ? 'हाल के आपूर्तिकर्ता ऑर्डर' : 'Procurement order summary'}</h2>
+            <span className="text-xs text-[var(--fm-muted)] tabular-nums">
+              {clinic.supplierOrders.length > 15
+                ? hi
+                  ? `कुल ${clinic.supplierOrders.length} में से पहले 15 ऑर्डर — सभी के लिए CSV निर्यात करें`
+                  : `Showing first 15 of ${clinic.supplierOrders.length} orders — export CSV for all`
+                : hi
+                ? `कुल ${clinic.supplierOrders.length} ऑर्डर`
+                : `${clinic.supplierOrders.length} order(s)`}
+            </span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full border-collapse">
               <thead>
-                <tr className="bg-[var(--fm-surface-2)]/60">
+                <tr className="bg-[var(--fm-surface-alt)]">
                   <th className={CLINIC_TABLE_TH}>{hi ? 'पीओ नंबर' : 'PO #'}</th>
                   <th className={CLINIC_TABLE_TH}>{hi ? 'आपूर्तिकर्ता' : 'Supplier'}</th>
                   <th className={CLINIC_TABLE_TH}>{hi ? 'प्राप्त / ऑर्डर' : 'Received / Ordered'}</th>
@@ -386,7 +425,7 @@ export const ClinicReportsPage: React.FC<ClinicReportsPageProps> = ({ lang, clin
               </thead>
               <tbody>
                 {clinic.supplierOrders.slice(0, 15).map((o) => (
-                  <tr key={o.id}>
+                  <tr key={o.id} className="hover:bg-[var(--fm-hover)] transition-colors">
                     <td className={`${CLINIC_TABLE_TD} font-mono text-xs`}>{o.orderNumber}</td>
                     <td className={CLINIC_TABLE_TD}>{o.supplierName}</td>
                     <td className={`${CLINIC_TABLE_TD} tabular-nums`}>

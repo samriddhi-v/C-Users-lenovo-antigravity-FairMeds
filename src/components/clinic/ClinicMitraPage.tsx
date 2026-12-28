@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { ArrowRight, Loader2, Send, User as UserIcon } from 'lucide-react';
 import { MitraCharacter } from '../MitraCharacter';
+import { MitraMarkdown } from '../MitraMarkdown';
 import { MitraSpeakButton } from '../MitraSpeakButton';
 import { VoiceCaptureButton, type VoiceTranscriptMeta } from '../VoiceCaptureButton';
 import type { UseClinicStoreResult } from '../../hooks/useClinicStore';
@@ -253,9 +254,9 @@ export const ClinicMitraPage: React.FC<ClinicMitraPageProps> = ({
   return (
     <div className="space-y-5 fm-enter">
       <div className="flex items-center gap-4">
-        <div className="w-14 h-14 rounded-2xl border border-[var(--fm-border)] bg-[var(--fm-surface)] flex items-center justify-center shrink-0">
+        <div className="w-14 h-14 rounded-2xl border border-[#E6B86C]/75 bg-gradient-to-br from-[#FFFDF9] via-[#F7EEFF] to-[#FFEFD4] shadow-[inset_0_1px_2px_rgba(255,255,255,0.92)] flex items-center justify-center shrink-0">
           <MitraCharacter
-            expression={voiceActive.recording ? 'listening' : busy || voiceActive.transcribing ? 'thinking' : 'idle'}
+            expression={voiceActive.recording ? 'listening' : busy || voiceActive.transcribing ? 'thinking' : 'attentive'}
             size="md"
             reduceMotion={reduceMotion}
           />
@@ -336,18 +337,22 @@ export const ClinicMitraPage: React.FC<ClinicMitraPageProps> = ({
                 className={`flex gap-3 ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
               >
                 {m.role === 'assistant' && (
-                  <div className="w-8 h-8 rounded-full border border-[var(--fm-border)] bg-[var(--fm-surface)] flex items-center justify-center shrink-0 mt-0.5">
+                  <div className="w-8 h-8 rounded-full border border-[#E6B86C]/55 bg-[#FFF7EA] flex items-center justify-center shrink-0 mt-0.5">
                     <MitraCharacter expression="idle" size="xs" reduceMotion={reduceMotion} />
                   </div>
                 )}
                 <div
-                  className={`max-w-[82%] rounded-xl px-4 py-3 text-sm whitespace-pre-line leading-relaxed ${
+                  className={`max-w-[82%] rounded-xl px-4 py-3 text-sm leading-relaxed ${
                     m.role === 'user'
-                      ? 'bg-[var(--fm-primary-bg)] text-[var(--fm-primary-fg)]'
+                      ? 'bg-[var(--fm-primary-bg)] text-[var(--fm-primary-fg)] whitespace-pre-line'
                       : 'border border-[var(--fm-border)] bg-[var(--fm-surface-2)] text-[var(--fm-text)]'
                   }`}
                 >
-                  <p>{m.text}</p>
+                  {m.role === 'assistant' ? (
+                    <MitraMarkdown text={m.text} />
+                  ) : (
+                    <p>{m.text}</p>
+                  )}
                   {m.note && (
                     <p className="mt-2 text-[11px] text-[var(--fm-muted)] border-t border-[var(--fm-border)] pt-1.5">
                       {m.note}
@@ -384,8 +389,14 @@ export const ClinicMitraPage: React.FC<ClinicMitraPageProps> = ({
           )}
           {busy && (
             <div className="flex items-center gap-2 text-xs text-[var(--fm-muted)]">
-              <Loader2 className="w-4 h-4 animate-spin" />
-              {hi ? 'क्लिनिक रिकॉर्ड की जाँच हो रही है…' : 'Checking Clinic records…'}
+              <Loader2 className="w-4 h-4 animate-spin text-[var(--fm-accent)]" />
+              {voiceActive.transcribing
+                ? hi
+                  ? 'आवाज़ पढ़ी जा रही है…'
+                  : 'Transcribing voice…'
+                : hi
+                ? 'सोच रहा हूँ…'
+                : 'Thinking…'}
             </div>
           )}
           <div ref={bottomRef} />

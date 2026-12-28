@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowDownCircle,
+  ArrowLeft,
   ArrowUpCircle,
   CheckCircle2,
   Edit3,
@@ -82,6 +83,42 @@ const STORAGE_OPTIONS: ClinicStorageCondition[] = [
   'refrigerated',
   'controlled',
 ];
+const STOCK_ACTION_OPTIONS: ClinicStockActionType[] = [
+  'receive',
+  'dispense',
+  'transfer_in',
+  'transfer_out',
+  'damage',
+  'return',
+  'expiry_writeoff',
+  'correction',
+];
+
+function toIsoDatePart(value: unknown): string {
+  if (!value) return '';
+  if (typeof value === 'string') {
+    const match = value.match(/^\d{4}-\d{2}-\d{2}/);
+    if (match) return match[0];
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString().slice(0, 10);
+  }
+  if (typeof value === 'number') {
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString().slice(0, 10);
+  }
+  if (typeof value === 'object') {
+    const maybe = value as { toDate?: () => Date; seconds?: number };
+    if (typeof maybe.toDate === 'function') {
+      const d = maybe.toDate();
+      return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+    }
+    if (typeof maybe.seconds === 'number') {
+      const d = new Date(maybe.seconds * 1000);
+      return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+    }
+  }
+  return '';
+}
 
 export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
   lang,
@@ -99,8 +136,22 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'all' | ClinicMedicineCategory>('all');
   const [stockFilter, setStockFilter] = useState<'all' | 'low' | 'out' | 'ok'>('all');
+  const [logSearch, setLogSearch] = useState('');
+  const [logActionFilter, setLogActionFilter] = useState<'all' | ClinicStockActionType>('all');
+  const [logDateFrom, setLogDateFrom] = useState('');
+  const [logDateTo, setLogDateTo] = useState('');
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // Refs for mobile detail scroll & modal focus restoration
+  const listTopRef = useRef<HTMLDivElement>(null);
+  const detailPanelRef = useRef<HTMLElement>(null);
+  const lastFocusedRef = useRef<HTMLElement | null>(null);
+  const medModalCloseRef = useRef<HTMLButtonElement>(null);
+  const batchModalCloseRef = useRef<HTMLButtonElement>(null);
+  const moveModalCloseRef = useRef<HTMLButtonElement>(null);
+  const deleteMedCancelRef = useRef<HTMLButtonElement>(null);
+  const deleteBatchCancelRef = useRef<HTMLButtonElement>(null);
 
   // Selected medicine detail drawer
   const [selectedMedId, setSelectedMedId] = useState<string | null>(null);
@@ -111,6 +162,7 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
 
   // Add/Edit Medicine modal
   const [medModalOpen, setMedModalOpen] = useState(false);
+  const [medError, setMedError] = useState<string | null>(null);
   const [editingMed, setEditingMed] = useState<ClinicMedicine | null>(null);
   const [brandName, setBrandName] = useState('');
   const [composition, setComposition] = useState('');
@@ -130,6 +182,7 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
 
   // Add/Receive Batch modal
   const [batchModalMed, setBatchModalMed] = useState<ClinicMedicine | null>(null);
+  const [batchError, setBatchError] = useState<string | null>(null);
   const [batchNumber, setBatchNumber] = useState('');
   const [expiryDate, setExpiryDate] = useState('');
   const [batchQty, setBatchQty] = useState('10');
@@ -146,6 +199,7 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
     batch: ClinicBatch;
     mode: 'in' | 'out';
   } | null>(null);
+  const [moveError, setMoveError] = useState<string | null>(null);
   const [moveAction, setMoveAction] = useState<ClinicStockActionType>('dispense');
   const [moveQty, setMoveQty] = useState('1');
   const [moveReason, setMoveReason] = useState('');
@@ -153,7 +207,59 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
 
   // Delete confirmation modals
   const [deleteMedTarget, setDeleteMedTarget] = useState<ClinicMedicine | null>(null);
+  const [deleteMedError, setDeleteMedError] = useState<string | null>(null);
   const [deleteBatchTarget, setDeleteBatchTarget] = useState<ClinicBatch | null>(null);
+  const [deleteBatchError, setDeleteBatchError] = useState<string | null>(null);
+
+  const anyModalOpen =
+    medModalOpen ||
+    Boolean(batchModalMed) ||
+    Boolean(moveModal) ||
+    Boolean(deleteMedTarget) ||
+    Boolean(deleteBatchTarget);
+
+  useEffect(() => {
+    if (!anyModalOpen) {
+      if (lastFocusedRef.current) {
+        const el = lastFocusedRef.current;
+        lastFocusedRef.current = null;
+        requestAnimationFrame(() => el.focus?.());
+      }
+      return;
+    }
+    if (medModalOpen) requestAnimationFrame(() => medModalCloseRef.current?.focus());
+    else if (batchModalMed) requestAnimationFrame(() => batchModalCloseRef.current?.focus());
+    else if (moveModal) requestAnimationFrame(() => moveModalCloseRef.current?.focus());
+    else if (deleteMedTarget) requestAnimationFrame(() => deleteMedCancelRef.current?.focus());
+    else if (deleteBatchTarget) requestAnimationFrame(() => deleteBatchCancelRef.current?.focus());
+  }, [anyModalOpen, medModalOpen, batchModalMed, moveModal, deleteMedTarget, deleteBatchTarget]);
+
+  useEffect(() => {
+    if (!anyModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || busy) return;
+      if (medModalOpen) setMedModalOpen(false);
+      else if (batchModalMed) setBatchModalMed(null);
+      else if (moveModal) setMoveModal(null);
+      else if (deleteMedTarget) setDeleteMedTarget(null);
+      else if (deleteBatchTarget) setDeleteBatchTarget(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [anyModalOpen, busy, medModalOpen, batchModalMed, moveModal, deleteMedTarget, deleteBatchTarget]);
+
+  const selectMedicine = (medId: string) => {
+    setSelectedMedId(medId);
+    if (typeof window !== 'undefined' && window.innerWidth < 1280) {
+      requestAnimationFrame(() => {
+        detailPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
+  };
+
+  const rememberFocus = () => {
+    lastFocusedRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  };
 
   const catalogueSuggestions = useMemo(() => {
     const q = catalogueQuery.trim();
@@ -196,8 +302,31 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
     [clinic.stockLogs, selectedMed]
   );
 
+  const filteredLogs = useMemo(() => {
+    const q = logSearch.trim().toLowerCase();
+    return clinic.stockLogs.filter((log) => {
+      if (logActionFilter !== 'all' && log.actionType !== logActionFilter) return false;
+      if (logDateFrom || logDateTo) {
+        const day = toIsoDatePart(log.createdAt);
+        if (logDateFrom && (!day || day < logDateFrom)) return false;
+        if (logDateTo && (!day || day > logDateTo)) return false;
+      }
+      if (!q) return true;
+      return (
+        log.brandName.toLowerCase().includes(q) ||
+        log.batchNumber.toLowerCase().includes(q) ||
+        (log.reason || '').toLowerCase().includes(q) ||
+        (log.performedByName || '').toLowerCase().includes(q)
+      );
+    });
+  }, [clinic.stockLogs, logSearch, logActionFilter, logDateFrom, logDateTo]);
+
+  const hasLogFilters = Boolean(logSearch.trim() || logActionFilter !== 'all' || logDateFrom || logDateTo);
+
   const openAddMedicine = () => {
+    rememberFocus();
     setEditingMed(null);
+    setMedError(null);
     setBrandName('');
     setComposition('');
     setStrength('');
@@ -229,7 +358,9 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
   }, [launchNonce, launchAction]);
 
   const openEditMedicine = (med: ClinicMedicine) => {
+    rememberFocus();
     setEditingMed(med);
+    setMedError(null);
     setBrandName(med.brandName);
     setComposition(med.composition);
     setStrength(med.strength);
@@ -264,21 +395,21 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
   const handleSaveMedicine = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!brandName.trim() || !composition.trim() || !strength.trim() || !dosageForm.trim()) {
-      setFeedback({
-        type: 'err',
-        msg: hi
+      setMedError(
+        hi
           ? 'कृपया ब्रांड नाम, कंपोज़िशन, स्ट्रेंथ और डोज़ेज फॉर्म दर्ज करें।'
-          : 'Brand name, composition, strength, and dosage form are required.',
-      });
+          : 'Brand name, composition, strength, and dosage form are required.'
+      );
       return;
     }
     const par = Number(minParLevel);
     const mrpVal = referenceMrp.trim() ? Number(referenceMrp) : undefined;
     if (!Number.isFinite(par) || par < 0) {
-      setFeedback({ type: 'err', msg: hi ? 'वैध न्यूनतम स्तर दर्ज करें।' : 'Enter a valid par level.' });
+      setMedError(hi ? 'वैध न्यूनतम स्तर दर्ज करें।' : 'Enter a valid par level.');
       return;
     }
     setBusy(true);
+    setMedError(null);
     setFeedback(null);
     try {
       if (editingMed) {
@@ -327,14 +458,16 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
       }
       setMedModalOpen(false);
     } catch (err) {
-      setFeedback({ type: 'err', msg: classifyClinicError(err).message });
+      setMedError(classifyClinicError(err).message);
     } finally {
       setBusy(false);
     }
   };
 
   const openAddBatch = (med: ClinicMedicine) => {
+    rememberFocus();
     setBatchModalMed(med);
+    setBatchError(null);
     setBatchNumber('');
     setExpiryDate('');
     setBatchQty('10');
@@ -352,13 +485,15 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
     if (!batchModalMed) return;
     const qty = Number(batchQty);
     if (!batchNumber.trim() || !expiryDate || !Number.isFinite(qty) || qty < 0) {
-      setFeedback({
-        type: 'err',
-        msg: hi ? 'बैच नंबर, एक्सपायरी तिथि और वैध मात्रा दर्ज करें।' : 'Enter batch number, expiry date, and valid quantity.',
-      });
+      setBatchError(
+        hi
+          ? 'बैच नंबर, एक्सपायरी तिथि और वैध मात्रा दर्ज करें।'
+          : 'Enter batch number, expiry date, and valid quantity.'
+      );
       return;
     }
     setBusy(true);
+    setBatchError(null);
     setFeedback(null);
     try {
       const sup = clinic.suppliers.find((s) => s.id === batchSupplierId);
@@ -386,14 +521,16 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
       });
       setBatchModalMed(null);
     } catch (err) {
-      setFeedback({ type: 'err', msg: classifyClinicError(err).message });
+      setBatchError(classifyClinicError(err).message);
     } finally {
       setBusy(false);
     }
   };
 
   const openMovement = (med: ClinicMedicine, batch: ClinicBatch, mode: 'in' | 'out') => {
+    rememberFocus();
     setMoveModal({ med, batch, mode });
+    setMoveError(null);
     setMoveAction(mode === 'in' ? 'receive' : 'dispense');
     setMoveQty('1');
     setMoveReason(mode === 'in' ? 'Stock received' : 'Patient OPD dispense');
@@ -406,13 +543,11 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
     if (!moveModal) return;
     const qty = Number(moveQty);
     if (!Number.isFinite(qty) || qty === 0 || !moveReason.trim()) {
-      setFeedback({
-        type: 'err',
-        msg: hi ? 'वैध मात्रा और कारण दर्ज करें।' : 'Enter a valid non-zero quantity and reason.',
-      });
+      setMoveError(hi ? 'वैध मात्रा और कारण दर्ज करें।' : 'Enter a valid non-zero quantity and reason.');
       return;
     }
     setBusy(true);
+    setMoveError(null);
     setFeedback(null);
     try {
       const actorName =
@@ -432,7 +567,7 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
       });
       setMoveModal(null);
     } catch (err) {
-      setFeedback({ type: 'err', msg: classifyClinicError(err).message });
+      setMoveError(classifyClinicError(err).message);
     } finally {
       setBusy(false);
     }
@@ -441,13 +576,14 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
   const handleDeleteMedicine = async () => {
     if (!deleteMedTarget) return;
     setBusy(true);
+    setDeleteMedError(null);
     try {
       await clinic.deleteMedicine(deleteMedTarget.id);
       if (selectedMedId === deleteMedTarget.id) setSelectedMedId(null);
       setFeedback({ type: 'ok', msg: hi ? 'दवा रिकॉर्ड हटाया गया।' : 'Medicine deleted.' });
       setDeleteMedTarget(null);
     } catch (err) {
-      setFeedback({ type: 'err', msg: classifyClinicError(err).message });
+      setDeleteMedError(classifyClinicError(err).message);
     } finally {
       setBusy(false);
     }
@@ -456,12 +592,13 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
   const handleDeleteBatch = async () => {
     if (!deleteBatchTarget) return;
     setBusy(true);
+    setDeleteBatchError(null);
     try {
       await clinic.deleteBatch(deleteBatchTarget.id);
       setFeedback({ type: 'ok', msg: hi ? 'बैच हटाया गया और स्टॉक समायोजित किया गया।' : 'Batch deleted and stock adjusted.' });
       setDeleteBatchTarget(null);
     } catch (err) {
-      setFeedback({ type: 'err', msg: classifyClinicError(err).message });
+      setDeleteBatchError(classifyClinicError(err).message);
     } finally {
       setBusy(false);
     }
@@ -492,10 +629,10 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
       {feedback && (
         <div
           role={feedback.type === 'err' ? 'alert' : 'status'}
-          className={`rounded-xl border p-3 flex items-center gap-2.5 text-sm ${
+          className={`rounded-xl border p-3.5 flex items-center gap-2.5 text-sm font-medium ${
             feedback.type === 'err'
-              ? 'border-[var(--fm-danger)]/35 bg-[var(--fm-danger)]/10 text-[var(--fm-danger)]'
-              : 'border-[var(--fm-accent)]/35 bg-[var(--fm-accent)]/10 text-[var(--fm-accent)]'
+              ? 'border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] text-[var(--fm-danger-fg)]'
+              : 'border-[var(--fm-success-border)] bg-[var(--fm-success-bg)] text-[var(--fm-success-fg)]'
           }`}
         >
           {feedback.type === 'err' ? (
@@ -504,7 +641,12 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
             <CheckCircle2 className="w-4 h-4 shrink-0" />
           )}
           <span className="flex-1">{feedback.msg}</span>
-          <button type="button" onClick={() => setFeedback(null)} className="cursor-pointer">
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            aria-label={hi ? 'संदेश बंद करें' : 'Dismiss message'}
+            className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg hover:bg-[var(--fm-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fm-accent)]"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -541,13 +683,14 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
       {tab === 'medicines' && (
         <>
           {/* Filters */}
-          <div className="flex flex-col md:flex-row gap-3">
+          <div ref={listTopRef} className="flex flex-col md:flex-row gap-3">
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-[var(--fm-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
+                aria-label={hi ? 'दवा खोजें' : 'Search medicines'}
                 placeholder={hi ? 'ब्रांड, सॉल्ट, स्ट्रेंथ या रैक खोजें…' : 'Search brand, composition, strength, or rack…'}
                 className={`${CLINIC_INPUT} pl-9`}
               />
@@ -556,7 +699,7 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value as 'all' | ClinicMedicineCategory)}
               className={`${CLINIC_INPUT} md:w-44`}
-              aria-label="Filter by category"
+              aria-label={hi ? 'श्रेणी फ़िल्टर' : 'Filter by category'}
             >
               <option value="all">{hi ? 'सभी श्रेणियाँ' : 'All categories'}</option>
               {CATEGORY_OPTIONS.map((c) => (
@@ -569,7 +712,7 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
               value={stockFilter}
               onChange={(e) => setStockFilter(e.target.value as 'all' | 'low' | 'out' | 'ok')}
               className={`${CLINIC_INPUT} md:w-44`}
-              aria-label="Filter by stock level"
+              aria-label={hi ? 'स्टॉक स्तर फ़िल्टर' : 'Filter by stock level'}
             >
               <option value="all">{hi ? 'सभी स्टॉक स्तर' : 'All stock levels'}</option>
               <option value="out">{hi ? 'खत्म (0)' : 'Out of stock'}</option>
@@ -604,7 +747,7 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse">
                     <thead>
-                      <tr className="bg-[var(--fm-surface-2)]/60">
+                      <tr className="bg-[var(--fm-surface-alt)]">
                         <th className={CLINIC_TABLE_TH}>{hi ? 'दवा' : 'Medicine'}</th>
                         <th className={CLINIC_TABLE_TH}>{hi ? 'श्रेणी' : 'Category'}</th>
                         <th className={CLINIC_TABLE_TH}>{hi ? 'स्टॉक' : 'On hand'}</th>
@@ -620,11 +763,19 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
                         return (
                           <tr
                             key={med.id}
-                            onClick={() => setSelectedMedId(med.id)}
-                            className={`cursor-pointer transition-colors ${
+                            tabIndex={0}
+                            aria-selected={selected}
+                            onClick={() => selectMedicine(med.id)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                selectMedicine(med.id);
+                              }
+                            }}
+                            className={`cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--fm-accent)] ${
                               selected
-                                ? 'bg-[var(--fm-accent)]/10'
-                                : 'hover:bg-[var(--fm-surface-2)]/50'
+                                ? 'bg-[var(--fm-surface-alt)] shadow-[inset_3px_0_0_var(--fm-accent)]'
+                                : 'hover:bg-[var(--fm-hover)]'
                             }`}
                           >
                             <td className={CLINIC_TABLE_TD}>
@@ -666,7 +817,7 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
             </div>
 
             {/* Detail Drawer Panel */}
-            <aside className={`${CLINIC_CARD} p-5 space-y-4`}>
+            <aside ref={detailPanelRef} className={`${CLINIC_CARD} p-5 space-y-4 scroll-mt-20`}>
               {!selectedMed ? (
                 <div className="py-10 text-center space-y-1">
                   <p className="text-sm font-medium text-[var(--fm-text)]">
@@ -680,9 +831,20 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
                 </div>
               ) : (
                 <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedMedId(null);
+                      requestAnimationFrame(() => listTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+                    }}
+                    className="xl:hidden inline-flex items-center gap-1.5 text-xs font-medium text-[var(--fm-accent)] hover:underline min-h-[36px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fm-accent)] rounded-md"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    {hi ? 'दवा सूची पर लौटें' : 'Back to medicines'}
+                  </button>
                   <div className="flex items-start justify-between gap-2 pb-3 border-b border-[var(--fm-border)]">
                     <div className="min-w-0">
-                      <h2 className="text-lg font-semibold text-[var(--fm-text)] truncate">
+                      <h2 className="font-display text-lg font-semibold text-[var(--fm-text)] truncate">
                         {selectedMed.brandName}
                       </h2>
                       <p className="text-xs text-[var(--fm-muted)]">
@@ -692,7 +854,8 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
                     <button
                       type="button"
                       onClick={() => setSelectedMedId(null)}
-                      className="p-1 rounded-lg hover:bg-[var(--fm-surface-2)] cursor-pointer"
+                      aria-label={hi ? 'विवरण बंद करें' : 'Close medicine details'}
+                      className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg hover:bg-[var(--fm-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fm-accent)]"
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -748,8 +911,13 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
                       {clinic.isOwner && (
                         <button
                           type="button"
-                          onClick={() => setDeleteMedTarget(selectedMed)}
+                          onClick={() => {
+                            rememberFocus();
+                            setDeleteMedError(null);
+                            setDeleteMedTarget(selectedMed);
+                          }}
                           className={`${CLINIC_BTN_DANGER} min-h-[38px] px-3 text-xs`}
+                          aria-label={hi ? 'दवा हटाएँ' : 'Delete medicine'}
                           title={hi ? 'दवा हटाएँ' : 'Delete medicine'}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -801,9 +969,9 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => openMovement(selectedMed, batch, 'out')}
-                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--fm-border)] bg-[var(--fm-surface)] hover:bg-[var(--fm-surface-2)] text-[11px] font-medium cursor-pointer"
+                                      className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 rounded-lg border border-[var(--fm-border-strong)] bg-[var(--fm-surface)] hover:bg-[var(--fm-hover)] text-xs font-medium text-[var(--fm-text)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fm-accent)]"
                                     >
-                                      <ArrowUpCircle className="w-3 h-3 text-[var(--fm-danger)]" />
+                                      <ArrowUpCircle className="w-3.5 h-3.5 text-[var(--fm-danger)]" />
                                       {hi ? 'वितरण / घटाएँ' : 'Dispense / Out'}
                                     </button>
                                   )}
@@ -811,19 +979,24 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => openMovement(selectedMed, batch, 'in')}
-                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--fm-border)] bg-[var(--fm-surface)] hover:bg-[var(--fm-surface-2)] text-[11px] font-medium cursor-pointer"
+                                      className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 rounded-lg border border-[var(--fm-border-strong)] bg-[var(--fm-surface)] hover:bg-[var(--fm-hover)] text-xs font-medium text-[var(--fm-text)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fm-accent)]"
                                     >
-                                      <ArrowDownCircle className="w-3 h-3 text-[var(--fm-accent)]" />
+                                      <ArrowDownCircle className="w-3.5 h-3.5 text-[var(--fm-accent)]" />
                                       {hi ? 'जोड़ें / संशोधन' : 'Add / Adjust'}
                                     </button>
                                   )}
                                   {clinic.isOwner && (
                                     <button
                                       type="button"
-                                      onClick={() => setDeleteBatchTarget(batch)}
-                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-[var(--fm-danger)] hover:bg-[var(--fm-danger)]/10 cursor-pointer ml-auto"
+                                      onClick={() => {
+                                        rememberFocus();
+                                        setDeleteBatchError(null);
+                                        setDeleteBatchTarget(batch);
+                                      }}
+                                      aria-label={hi ? `बैच ${batch.batchNumber} हटाएँ` : `Delete batch ${batch.batchNumber}`}
+                                      className="inline-flex items-center justify-center min-h-[36px] min-w-[36px] px-2 rounded-lg text-xs text-[var(--fm-danger-fg)] hover:bg-[var(--fm-danger-bg)] cursor-pointer ml-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fm-accent)]"
                                     >
-                                      <Trash2 className="w-3 h-3" />
+                                      <Trash2 className="w-3.5 h-3.5" />
                                     </button>
                                   )}
                                 </div>
@@ -867,81 +1040,204 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
       )}
 
       {tab === 'logs' && (
-        <div className={`${CLINIC_CARD} overflow-hidden`}>
-          {clinic.stockLogs.length === 0 ? (
-            <div className="py-12 px-4 text-center space-y-2">
-              <History className="w-8 h-8 text-[var(--fm-muted)] mx-auto" />
-              <p className="text-sm font-medium text-[var(--fm-text)]">
-                {hi ? 'अभी कोई स्टॉक मूवमेंट दर्ज नहीं है' : 'No stock movements recorded yet'}
-              </p>
+        <div className="space-y-3">
+          {/* Stock Movement Filters */}
+          <div className="flex flex-col lg:flex-row gap-3 lg:items-end">
+            <div className="relative flex-1">
+              <label htmlFor="inv-log-search" className={CLINIC_LABEL}>
+                {hi ? 'खोजें' : 'Search movements'}
+              </label>
+              <div className="relative">
+                <Search className="w-4 h-4 text-[var(--fm-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  id="inv-log-search"
+                  type="search"
+                  value={logSearch}
+                  onChange={(e) => setLogSearch(e.target.value)}
+                  placeholder={hi ? 'दवा, बैच, कारण या कर्ता…' : 'Medicine, batch, reason, or user…'}
+                  className={`${CLINIC_INPUT} pl-9`}
+                />
+              </div>
             </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse">
-                <thead>
-                  <tr className="bg-[var(--fm-surface-2)]/60">
-                    <th className={CLINIC_TABLE_TH}>{hi ? 'तिथि' : 'Date'}</th>
-                    <th className={CLINIC_TABLE_TH}>{hi ? 'दवा / बैच' : 'Medicine & batch'}</th>
-                    <th className={CLINIC_TABLE_TH}>{hi ? 'प्रकार' : 'Action'}</th>
-                    <th className={CLINIC_TABLE_TH}>{hi ? 'बदलाव' : 'Delta'}</th>
-                    <th className={CLINIC_TABLE_TH}>{hi ? 'कारण व कर्ता' : 'Reason & by'}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {clinic.stockLogs.map((log) => (
-                    <tr key={log.id}>
-                      <td className={`${CLINIC_TABLE_TD} whitespace-nowrap text-xs text-[var(--fm-muted)]`}>
-                        {formatShortTimestamp(log.createdAt, lang)}
-                      </td>
-                      <td className={CLINIC_TABLE_TD}>
-                        <p className="font-medium">{log.brandName}</p>
-                        <p className="text-xs font-mono text-[var(--fm-muted)]">{log.batchNumber}</p>
-                      </td>
-                      <td className={CLINIC_TABLE_TD}>
-                        <span className="text-xs">{CLINIC_STOCK_ACTION_LABELS[log.actionType][lang]}</span>
-                      </td>
-                      <td className={`${CLINIC_TABLE_TD} tabular-nums font-semibold`}>
-                        <span className={log.deltaQty >= 0 ? 'text-[var(--fm-accent)]' : 'text-[var(--fm-danger)]'}>
-                          {log.deltaQty >= 0 ? `+${log.deltaQty}` : log.deltaQty}
-                        </span>
-                        {log.quantityAfter !== undefined && (
-                          <span className="text-xs font-normal text-[var(--fm-muted)] ml-1.5">
-                            → {log.quantityAfter}
-                          </span>
-                        )}
-                      </td>
-                      <td className={CLINIC_TABLE_TD}>
-                        <p className="text-xs text-[var(--fm-text)]">{log.reason}</p>
-                        <p className="text-[11px] text-[var(--fm-muted)]">{log.performedByName}</p>
-                      </td>
+            <div className="w-full sm:w-auto lg:w-48">
+              <label htmlFor="inv-log-action" className={CLINIC_LABEL}>
+                {hi ? 'गतिविधि प्रकार' : 'Action type'}
+              </label>
+              <select
+                id="inv-log-action"
+                value={logActionFilter}
+                onChange={(e) => setLogActionFilter(e.target.value as 'all' | ClinicStockActionType)}
+                className={CLINIC_INPUT}
+              >
+                <option value="all">{hi ? 'सभी प्रकार' : 'All actions'}</option>
+                {STOCK_ACTION_OPTIONS.map((a) => (
+                  <option key={a} value={a}>
+                    {CLINIC_STOCK_ACTION_LABELS[a][lang]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 lg:w-72">
+              <div>
+                <label htmlFor="inv-log-from" className={CLINIC_LABEL}>
+                  {hi ? 'से' : 'From'}
+                </label>
+                <input
+                  id="inv-log-from"
+                  type="date"
+                  value={logDateFrom}
+                  onChange={(e) => setLogDateFrom(e.target.value)}
+                  className={CLINIC_INPUT}
+                />
+              </div>
+              <div>
+                <label htmlFor="inv-log-to" className={CLINIC_LABEL}>
+                  {hi ? 'तक' : 'To'}
+                </label>
+                <input
+                  id="inv-log-to"
+                  type="date"
+                  value={logDateTo}
+                  onChange={(e) => setLogDateTo(e.target.value)}
+                  className={CLINIC_INPUT}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--fm-muted)]">
+            <span className="tabular-nums">
+              {hi
+                ? `${clinic.stockLogs.length} में से ${filteredLogs.length} प्रविष्टियाँ`
+                : `Showing ${filteredLogs.length} of ${clinic.stockLogs.length} movement(s)`}
+            </span>
+            {hasLogFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLogSearch('');
+                  setLogActionFilter('all');
+                  setLogDateFrom('');
+                  setLogDateTo('');
+                }}
+                className="font-medium text-[var(--fm-accent)] hover:underline cursor-pointer min-h-[32px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fm-accent)]"
+              >
+                {hi ? 'फ़िल्टर साफ करें' : 'Clear filters'}
+              </button>
+            )}
+          </div>
+
+          <div className={`${CLINIC_CARD} overflow-hidden`}>
+            {filteredLogs.length === 0 ? (
+              <div className="py-12 px-4 text-center space-y-2">
+                <History className="w-8 h-8 text-[var(--fm-muted)] mx-auto" />
+                <p className="text-sm font-medium text-[var(--fm-text)]">
+                  {clinic.stockLogs.length === 0
+                    ? hi
+                      ? 'अभी कोई स्टॉक मूवमेंट दर्ज नहीं है'
+                      : 'No stock movements recorded yet'
+                    : hi
+                    ? 'चयनित फ़िल्टर से कोई मूवमेंट मेल नहीं खाया'
+                    : 'No stock movements match your filters'}
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse">
+                  <thead>
+                    <tr className="bg-[var(--fm-surface-alt)]">
+                      <th className={CLINIC_TABLE_TH}>{hi ? 'तिथि' : 'Date'}</th>
+                      <th className={CLINIC_TABLE_TH}>{hi ? 'दवा / बैच' : 'Medicine & batch'}</th>
+                      <th className={CLINIC_TABLE_TH}>{hi ? 'प्रकार' : 'Action'}</th>
+                      <th className={CLINIC_TABLE_TH}>{hi ? 'बदलाव' : 'Delta'}</th>
+                      <th className={CLINIC_TABLE_TH}>{hi ? 'कारण व कर्ता' : 'Reason & by'}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+                  </thead>
+                  <tbody>
+                    {filteredLogs.map((log) => (
+                      <tr key={log.id} className="hover:bg-[var(--fm-hover)] transition-colors">
+                        <td className={`${CLINIC_TABLE_TD} whitespace-nowrap text-xs text-[var(--fm-muted)]`}>
+                          {formatShortTimestamp(log.createdAt, lang)}
+                        </td>
+                        <td className={CLINIC_TABLE_TD}>
+                          <p className="font-medium">{log.brandName}</p>
+                          <p className="text-xs font-mono text-[var(--fm-muted)]">{log.batchNumber}</p>
+                        </td>
+                        <td className={CLINIC_TABLE_TD}>
+                          <span className="text-xs">{CLINIC_STOCK_ACTION_LABELS[log.actionType][lang]}</span>
+                        </td>
+                        <td className={`${CLINIC_TABLE_TD} tabular-nums font-semibold`}>
+                          <span className={log.deltaQty >= 0 ? 'text-[var(--fm-accent)]' : 'text-[var(--fm-danger-fg)]'}>
+                            {log.deltaQty >= 0 ? `+${log.deltaQty}` : log.deltaQty}
+                          </span>
+                          {log.quantityAfter !== undefined && (
+                            <span className="text-xs font-normal text-[var(--fm-muted)] ml-1.5">
+                              → {log.quantityAfter}
+                            </span>
+                          )}
+                        </td>
+                        <td className={CLINIC_TABLE_TD}>
+                          <p className="text-xs text-[var(--fm-text)]">{log.reason}</p>
+                          <p className="text-[11px] text-[var(--fm-muted)]">{log.performedByName}</p>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
       {/* Add / Edit Medicine Modal */}
       {medModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <form onSubmit={handleSaveMedicine} className={`${CLINIC_CARD} w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-4`}>
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold">
+        <div
+          className="fixed inset-0 z-[60] bg-[var(--fm-overlay)] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="med-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !busy) setMedModalOpen(false);
+          }}
+        >
+          <form
+            onSubmit={handleSaveMedicine}
+            className={`${CLINIC_CARD} fm-modal-in bg-[var(--fm-surface-elevated)] w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-4`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 id="med-modal-title" className="font-display text-lg font-semibold text-[var(--fm-text)]">
                 {editingMed ? (hi ? 'दवा संपादित करें' : 'Edit medicine') : hi ? 'नई दवा जोड़ें' : 'Add medicine'}
               </h2>
-              <button type="button" onClick={() => setMedModalOpen(false)} className="cursor-pointer">
+              <button
+                ref={medModalCloseRef}
+                type="button"
+                disabled={busy}
+                onClick={() => setMedModalOpen(false)}
+                aria-label={hi ? 'मोडल बंद करें' : 'Close dialog'}
+                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg hover:bg-[var(--fm-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fm-accent)]"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
+            {medError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] text-[var(--fm-danger-fg)] p-3 flex items-start gap-2 text-sm font-medium"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{medError}</span>
+              </div>
+            )}
+
             {!editingMed && (
               <div className="relative">
-                <label className={CLINIC_LABEL}>
+                <label htmlFor="med-catalogue" className={CLINIC_LABEL}>
                   {hi ? 'सेंट्रल कैटलॉग से खोजें (वैकल्पिक ऑटो-फिल)' : 'Lookup central catalogue (optional autofill)'}
                 </label>
                 <input
+                  id="med-catalogue"
                   type="text"
                   value={catalogueQuery}
                   onChange={(e) => setCatalogueQuery(e.target.value)}
@@ -955,7 +1251,7 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
                         <button
                           type="button"
                           onClick={() => applyCatalogueSuggestion(entry)}
-                          className="w-full px-3 py-2 text-left text-xs hover:bg-[var(--fm-surface-2)] cursor-pointer"
+                          className="w-full px-3 py-2 text-left text-xs hover:bg-[var(--fm-hover)] cursor-pointer"
                         >
                           <p className="font-semibold text-[var(--fm-text)]">
                             {entry.brandName} · {entry.strength}
@@ -971,28 +1267,28 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'ब्रांड नाम *' : 'Brand name *'}</label>
-                <input type="text" required value={brandName} onChange={(e) => setBrandName(e.target.value)} className={CLINIC_INPUT} />
+                <label htmlFor="med-brand" className={CLINIC_LABEL}>{hi ? 'ब्रांड नाम *' : 'Brand name *'}</label>
+                <input id="med-brand" type="text" required value={brandName} onChange={(e) => setBrandName(e.target.value)} className={CLINIC_INPUT} />
               </div>
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'स्ट्रेंथ *' : 'Strength *'}</label>
-                <input type="text" required value={strength} onChange={(e) => setStrength(e.target.value)} placeholder="500 mg" className={CLINIC_INPUT} />
+                <label htmlFor="med-strength" className={CLINIC_LABEL}>{hi ? 'स्ट्रेंथ *' : 'Strength *'}</label>
+                <input id="med-strength" type="text" required value={strength} onChange={(e) => setStrength(e.target.value)} placeholder="500 mg" className={CLINIC_INPUT} />
               </div>
               <div className="sm:col-span-2">
-                <label className={CLINIC_LABEL}>{hi ? 'सॉल्ट / कंपोज़िशन *' : 'Composition *'}</label>
-                <input type="text" required value={composition} onChange={(e) => setComposition(e.target.value)} className={CLINIC_INPUT} />
+                <label htmlFor="med-composition" className={CLINIC_LABEL}>{hi ? 'सॉल्ट / कंपोज़िशन *' : 'Composition *'}</label>
+                <input id="med-composition" type="text" required value={composition} onChange={(e) => setComposition(e.target.value)} className={CLINIC_INPUT} />
               </div>
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'डोज़ेज फॉर्म *' : 'Dosage form *'}</label>
-                <input type="text" required value={dosageForm} onChange={(e) => setDosageForm(e.target.value)} placeholder="Tablet" className={CLINIC_INPUT} />
+                <label htmlFor="med-dosage" className={CLINIC_LABEL}>{hi ? 'डोज़ेज फॉर्म *' : 'Dosage form *'}</label>
+                <input id="med-dosage" type="text" required value={dosageForm} onChange={(e) => setDosageForm(e.target.value)} placeholder="Tablet" className={CLINIC_INPUT} />
               </div>
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'पैक आकार' : 'Pack size'}</label>
-                <input type="text" value={packSize} onChange={(e) => setPackSize(e.target.value)} placeholder="10 tablets / strip" className={CLINIC_INPUT} />
+                <label htmlFor="med-pack" className={CLINIC_LABEL}>{hi ? 'पैक आकार' : 'Pack size'}</label>
+                <input id="med-pack" type="text" value={packSize} onChange={(e) => setPackSize(e.target.value)} placeholder="10 tablets / strip" className={CLINIC_INPUT} />
               </div>
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'इकाई' : 'Unit'}</label>
-                <select value={unit} onChange={(e) => setUnit(e.target.value as ClinicUnit)} className={CLINIC_INPUT}>
+                <label htmlFor="med-unit" className={CLINIC_LABEL}>{hi ? 'इकाई' : 'Unit'}</label>
+                <select id="med-unit" value={unit} onChange={(e) => setUnit(e.target.value as ClinicUnit)} className={CLINIC_INPUT}>
                   {UNIT_OPTIONS.map((u) => (
                     <option key={u} value={u}>
                       {CLINIC_UNIT_LABELS[u][lang]}
@@ -1001,8 +1297,8 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
                 </select>
               </div>
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'श्रेणी' : 'Category'}</label>
-                <select value={category} onChange={(e) => setCategory(e.target.value as ClinicMedicineCategory)} className={CLINIC_INPUT}>
+                <label htmlFor="med-category" className={CLINIC_LABEL}>{hi ? 'श्रेणी' : 'Category'}</label>
+                <select id="med-category" value={category} onChange={(e) => setCategory(e.target.value as ClinicMedicineCategory)} className={CLINIC_INPUT}>
                   {CATEGORY_OPTIONS.map((c) => (
                     <option key={c} value={c}>
                       {CLINIC_CATEGORY_LABELS[c][lang]}
@@ -1011,8 +1307,8 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
                 </select>
               </div>
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'फॉर्मुलरी स्थिति' : 'Formulary status'}</label>
-                <select value={formularyStatus} onChange={(e) => setFormularyStatus(e.target.value as ClinicFormularyStatus)} className={CLINIC_INPUT}>
+                <label htmlFor="med-formulary" className={CLINIC_LABEL}>{hi ? 'फॉर्मुलरी स्थिति' : 'Formulary status'}</label>
+                <select id="med-formulary" value={formularyStatus} onChange={(e) => setFormularyStatus(e.target.value as ClinicFormularyStatus)} className={CLINIC_INPUT}>
                   {FORMULARY_OPTIONS.map((f) => (
                     <option key={f} value={f}>
                       {CLINIC_FORMULARY_LABELS[f][lang]}
@@ -1021,8 +1317,8 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
                 </select>
               </div>
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'भंडारण' : 'Storage'}</label>
-                <select value={storageCondition} onChange={(e) => setStorageCondition(e.target.value as ClinicStorageCondition)} className={CLINIC_INPUT}>
+                <label htmlFor="med-storage" className={CLINIC_LABEL}>{hi ? 'भंडारण' : 'Storage'}</label>
+                <select id="med-storage" value={storageCondition} onChange={(e) => setStorageCondition(e.target.value as ClinicStorageCondition)} className={CLINIC_INPUT}>
                   {STORAGE_OPTIONS.map((s) => (
                     <option key={s} value={s}>
                       {CLINIC_STORAGE_LABELS[s][lang]}
@@ -1031,25 +1327,25 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
                 </select>
               </div>
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'न्यूनतम स्टॉक स्तर (Par) *' : 'Min par level *'}</label>
-                <input type="number" min={0} required value={minParLevel} onChange={(e) => setMinParLevel(e.target.value)} className={`${CLINIC_INPUT} tabular-nums`} />
+                <label htmlFor="med-par" className={CLINIC_LABEL}>{hi ? 'न्यूनतम स्टॉक स्तर (Par) *' : 'Min par level *'}</label>
+                <input id="med-par" type="number" min={0} required value={minParLevel} onChange={(e) => setMinParLevel(e.target.value)} className={`${CLINIC_INPUT} tabular-nums`} />
               </div>
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'रैक / शेल्फ लोकेशन' : 'Rack location'}</label>
-                <input type="text" value={rackLocation} onChange={(e) => setRackLocation(e.target.value)} placeholder="A-02" className={CLINIC_INPUT} />
+                <label htmlFor="med-rack" className={CLINIC_LABEL}>{hi ? 'रैक / शेल्फ लोकेशन' : 'Rack location'}</label>
+                <input id="med-rack" type="text" value={rackLocation} onChange={(e) => setRackLocation(e.target.value)} placeholder="A-02" className={CLINIC_INPUT} />
               </div>
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'निर्माता' : 'Manufacturer'}</label>
-                <input type="text" value={manufacturer} onChange={(e) => setManufacturer(e.target.value)} className={CLINIC_INPUT} />
+                <label htmlFor="med-mfg" className={CLINIC_LABEL}>{hi ? 'निर्माता' : 'Manufacturer'}</label>
+                <input id="med-mfg" type="text" value={manufacturer} onChange={(e) => setManufacturer(e.target.value)} className={CLINIC_INPUT} />
               </div>
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'संदर्भ MRP (₹)' : 'Reference MRP (₹)'}</label>
-                <input type="number" min={0} step="0.01" value={referenceMrp} onChange={(e) => setReferenceMrp(e.target.value)} className={`${CLINIC_INPUT} tabular-nums`} />
+                <label htmlFor="med-mrp" className={CLINIC_LABEL}>{hi ? 'संदर्भ MRP (₹)' : 'Reference MRP (₹)'}</label>
+                <input id="med-mrp" type="number" min={0} step="0.01" value={referenceMrp} onChange={(e) => setReferenceMrp(e.target.value)} className={`${CLINIC_INPUT} tabular-nums`} />
               </div>
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setMedModalOpen(false)} className={CLINIC_BTN_SECONDARY}>
+              <button type="button" disabled={busy} onClick={() => setMedModalOpen(false)} className={CLINIC_BTN_SECONDARY}>
                 {hi ? 'रद्द करें' : 'Cancel'}
               </button>
               <button type="submit" disabled={busy} className={CLINIC_BTN_PRIMARY}>
@@ -1063,47 +1359,77 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
 
       {/* Receive Batch Modal */}
       {batchModalMed && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <form onSubmit={handleSaveBatch} className={`${CLINIC_CARD} w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-4`}>
-            <div className="flex items-center justify-between">
+        <div
+          className="fixed inset-0 z-[60] bg-[var(--fm-overlay)] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="batch-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !busy) setBatchModalMed(null);
+          }}
+        >
+          <form
+            onSubmit={handleSaveBatch}
+            className={`${CLINIC_CARD} fm-modal-in bg-[var(--fm-surface-elevated)] w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-4`}
+          >
+            <div className="flex items-center justify-between gap-2">
               <div>
-                <h2 className="text-lg font-semibold">{hi ? 'नया बैच प्राप्त करें' : 'Receive batch'}</h2>
+                <h2 id="batch-modal-title" className="font-display text-lg font-semibold text-[var(--fm-text)]">
+                  {hi ? 'नया बैच प्राप्त करें' : 'Receive batch'}
+                </h2>
                 <p className="text-xs text-[var(--fm-muted)]">{batchModalMed.brandName} ({batchModalMed.strength})</p>
               </div>
-              <button type="button" onClick={() => setBatchModalMed(null)} className="cursor-pointer">
+              <button
+                ref={batchModalCloseRef}
+                type="button"
+                disabled={busy}
+                onClick={() => setBatchModalMed(null)}
+                aria-label={hi ? 'मोडल बंद करें' : 'Close dialog'}
+                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg hover:bg-[var(--fm-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fm-accent)]"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
+            {batchError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] text-[var(--fm-danger-fg)] p-3 flex items-start gap-2 text-sm font-medium"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{batchError}</span>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'बैच नंबर *' : 'Batch number *'}</label>
-                <input type="text" required value={batchNumber} onChange={(e) => setBatchNumber(e.target.value)} className={`${CLINIC_INPUT} font-mono`} />
+                <label htmlFor="batch-number" className={CLINIC_LABEL}>{hi ? 'बैच नंबर *' : 'Batch number *'}</label>
+                <input id="batch-number" type="text" required value={batchNumber} onChange={(e) => setBatchNumber(e.target.value)} className={`${CLINIC_INPUT} font-mono`} />
               </div>
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'मात्रा *' : 'Quantity *'}</label>
-                <input type="number" min={0} required value={batchQty} onChange={(e) => setBatchQty(e.target.value)} className={`${CLINIC_INPUT} tabular-nums`} />
+                <label htmlFor="batch-qty" className={CLINIC_LABEL}>{hi ? 'मात्रा *' : 'Quantity *'}</label>
+                <input id="batch-qty" type="number" min={0} required value={batchQty} onChange={(e) => setBatchQty(e.target.value)} className={`${CLINIC_INPUT} tabular-nums`} />
               </div>
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'एक्सपायरी तिथि *' : 'Expiry date *'}</label>
-                <input type="date" required value={expiryDate} onChange={(e) => setExpiryDate(e.target.value)} className={CLINIC_INPUT} />
+                <label htmlFor="batch-expiry" className={CLINIC_LABEL}>{hi ? 'एक्सपायरी तिथि *' : 'Expiry date *'}</label>
+                <input id="batch-expiry" type="date" required value={expiryDate} onChange={(e) => setExpiryDate(e.target.value)} className={CLINIC_INPUT} />
               </div>
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'प्राप्ति तिथि' : 'Received date'}</label>
-                <input type="date" value={receivedDate} onChange={(e) => setReceivedDate(e.target.value)} className={CLINIC_INPUT} />
+                <label htmlFor="batch-received" className={CLINIC_LABEL}>{hi ? 'प्राप्ति तिथि' : 'Received date'}</label>
+                <input id="batch-received" type="date" value={receivedDate} onChange={(e) => setReceivedDate(e.target.value)} className={CLINIC_INPUT} />
               </div>
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'यूनिट खरीद लागत (₹)' : 'Unit cost (₹)'}</label>
-                <input type="number" min={0} step="0.01" value={unitCost} onChange={(e) => setUnitCost(e.target.value)} className={`${CLINIC_INPUT} tabular-nums`} />
+                <label htmlFor="batch-cost" className={CLINIC_LABEL}>{hi ? 'यूनिट खरीद लागत (₹)' : 'Unit cost (₹)'}</label>
+                <input id="batch-cost" type="number" min={0} step="0.01" value={unitCost} onChange={(e) => setUnitCost(e.target.value)} className={`${CLINIC_INPUT} tabular-nums`} />
               </div>
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'MRP (₹)' : 'MRP (₹)'}</label>
-                <input type="number" min={0} step="0.01" value={batchMrp} onChange={(e) => setBatchMrp(e.target.value)} className={`${CLINIC_INPUT} tabular-nums`} />
+                <label htmlFor="batch-mrp" className={CLINIC_LABEL}>{hi ? 'MRP (₹)' : 'MRP (₹)'}</label>
+                <input id="batch-mrp" type="number" min={0} step="0.01" value={batchMrp} onChange={(e) => setBatchMrp(e.target.value)} className={`${CLINIC_INPUT} tabular-nums`} />
               </div>
               {clinic.suppliers.length > 0 && (
                 <div className="sm:col-span-2">
-                  <label className={CLINIC_LABEL}>{hi ? 'सत्यापित आपूर्तिकर्ता (वैकल्पिक)' : 'Verified supplier (optional)'}</label>
-                  <select value={batchSupplierId} onChange={(e) => setBatchSupplierId(e.target.value)} className={CLINIC_INPUT}>
+                  <label htmlFor="batch-supplier" className={CLINIC_LABEL}>{hi ? 'सत्यापित आपूर्तिकर्ता (वैकल्पिक)' : 'Verified supplier (optional)'}</label>
+                  <select id="batch-supplier" value={batchSupplierId} onChange={(e) => setBatchSupplierId(e.target.value)} className={CLINIC_INPUT}>
                     <option value="">{hi ? '— कोई नहीं —' : '— None —'}</option>
                     {clinic.suppliers.map((s) => (
                       <option key={s.id} value={s.id}>
@@ -1114,17 +1440,17 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
                 </div>
               )}
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'विभाग' : 'Department'}</label>
-                <input type="text" value={batchDepartment} onChange={(e) => setBatchDepartment(e.target.value)} placeholder="Main Dispensary" className={CLINIC_INPUT} />
+                <label htmlFor="batch-dept" className={CLINIC_LABEL}>{hi ? 'विभाग' : 'Department'}</label>
+                <input id="batch-dept" type="text" value={batchDepartment} onChange={(e) => setBatchDepartment(e.target.value)} placeholder="Main Dispensary" className={CLINIC_INPUT} />
               </div>
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'टिप्पणी' : 'Notes'}</label>
-                <input type="text" maxLength={300} value={batchNotes} onChange={(e) => setBatchNotes(e.target.value)} className={CLINIC_INPUT} />
+                <label htmlFor="batch-notes" className={CLINIC_LABEL}>{hi ? 'टिप्पणी' : 'Notes'}</label>
+                <input id="batch-notes" type="text" maxLength={300} value={batchNotes} onChange={(e) => setBatchNotes(e.target.value)} className={CLINIC_INPUT} />
               </div>
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setBatchModalMed(null)} className={CLINIC_BTN_SECONDARY}>
+              <button type="button" disabled={busy} onClick={() => setBatchModalMed(null)} className={CLINIC_BTN_SECONDARY}>
                 {hi ? 'रद्द करें' : 'Cancel'}
               </button>
               <button type="submit" disabled={busy} className={CLINIC_BTN_PRIMARY}>
@@ -1138,11 +1464,22 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
 
       {/* Atomic Stock Movement Modal */}
       {moveModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <form onSubmit={handleSaveMovement} className={`${CLINIC_CARD} w-full max-w-md p-6 space-y-4`}>
-            <div className="flex items-center justify-between">
+        <div
+          className="fixed inset-0 z-[60] bg-[var(--fm-overlay)] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="move-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !busy) setMoveModal(null);
+          }}
+        >
+          <form
+            onSubmit={handleSaveMovement}
+            className={`${CLINIC_CARD} fm-modal-in bg-[var(--fm-surface-elevated)] w-full max-w-md p-6 space-y-4`}
+          >
+            <div className="flex items-center justify-between gap-2">
               <div>
-                <h2 className="text-lg font-semibold">
+                <h2 id="move-modal-title" className="font-display text-lg font-semibold text-[var(--fm-text)]">
                   {moveModal.mode === 'in'
                     ? hi
                       ? 'स्टॉक जोड़ें / समायोजन'
@@ -1155,14 +1492,32 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
                   {moveModal.med.brandName} · Batch {moveModal.batch.batchNumber} ({moveModal.batch.quantity} available)
                 </p>
               </div>
-              <button type="button" onClick={() => setMoveModal(null)} className="cursor-pointer">
+              <button
+                ref={moveModalCloseRef}
+                type="button"
+                disabled={busy}
+                onClick={() => setMoveModal(null)}
+                aria-label={hi ? 'मोडल बंद करें' : 'Close dialog'}
+                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg hover:bg-[var(--fm-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fm-accent)]"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
+            {moveError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] text-[var(--fm-danger-fg)] p-3 flex items-start gap-2 text-sm font-medium"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{moveError}</span>
+              </div>
+            )}
+
             <div>
-              <label className={CLINIC_LABEL}>{hi ? 'गतिविधि प्रकार' : 'Movement type'}</label>
+              <label htmlFor="move-action" className={CLINIC_LABEL}>{hi ? 'गतिविधि प्रकार' : 'Movement type'}</label>
               <select
+                id="move-action"
                 value={moveAction}
                 onChange={(e) => setMoveAction(e.target.value as ClinicStockActionType)}
                 className={CLINIC_INPUT}
@@ -1190,7 +1545,7 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
             </div>
 
             <div>
-              <label className={CLINIC_LABEL}>
+              <label htmlFor="move-qty" className={CLINIC_LABEL}>
                 {moveAction === 'correction'
                   ? hi
                     ? 'परिवर्तन (+/- गैर-शून्य संख्या)'
@@ -1204,6 +1559,7 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
                   : 'Quantity'}
               </label>
               <input
+                id="move-qty"
                 type="number"
                 required
                 min={moveAction === 'correction' ? undefined : 1}
@@ -1215,17 +1571,17 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
             </div>
 
             <div>
-              <label className={CLINIC_LABEL}>{hi ? 'विभाग (वैकल्पिक)' : 'Department (optional)'}</label>
-              <input type="text" value={moveDepartment} onChange={(e) => setMoveDepartment(e.target.value)} placeholder="OPD" className={CLINIC_INPUT} />
+              <label htmlFor="move-dept" className={CLINIC_LABEL}>{hi ? 'विभाग (वैकल्पिक)' : 'Department (optional)'}</label>
+              <input id="move-dept" type="text" value={moveDepartment} onChange={(e) => setMoveDepartment(e.target.value)} placeholder="OPD" className={CLINIC_INPUT} />
             </div>
 
             <div>
-              <label className={CLINIC_LABEL}>{hi ? 'कारण / ऑडिट नोट *' : 'Reason / audit note *'}</label>
-              <input type="text" required maxLength={240} value={moveReason} onChange={(e) => setMoveReason(e.target.value)} className={CLINIC_INPUT} />
+              <label htmlFor="move-reason" className={CLINIC_LABEL}>{hi ? 'कारण / ऑडिट नोट *' : 'Reason / audit note *'}</label>
+              <input id="move-reason" type="text" required maxLength={240} value={moveReason} onChange={(e) => setMoveReason(e.target.value)} className={CLINIC_INPUT} />
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setMoveModal(null)} className={CLINIC_BTN_SECONDARY}>
+              <button type="button" disabled={busy} onClick={() => setMoveModal(null)} className={CLINIC_BTN_SECONDARY}>
                 {hi ? 'रद्द करें' : 'Cancel'}
               </button>
               <button type="submit" disabled={busy} className={CLINIC_BTN_PRIMARY}>
@@ -1239,17 +1595,37 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
 
       {/* Confirm delete medicine */}
       {deleteMedTarget && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className={`${CLINIC_CARD} w-full max-w-sm p-6 space-y-4`}>
-            <h2 className="text-lg font-semibold">{hi ? 'दवा रिकॉर्ड हटाएँ?' : 'Delete medicine record?'}</h2>
+        <div
+          className="fixed inset-0 z-[60] bg-[var(--fm-overlay)] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="del-med-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !busy) setDeleteMedTarget(null);
+          }}
+        >
+          <div className={`${CLINIC_CARD} fm-modal-in bg-[var(--fm-surface-elevated)] w-full max-w-sm p-6 space-y-4`}>
+            <h2 id="del-med-title" className="font-display text-lg font-semibold text-[var(--fm-text)]">
+              {hi ? 'दवा रिकॉर्ड हटाएँ?' : 'Delete medicine record?'}
+            </h2>
             <p className="text-sm text-[var(--fm-muted)]">
               {deleteMedTarget.brandName} ({deleteMedTarget.strength}) — {hi ? 'यह क्रिया पूर्ववत नहीं हो सकती।' : 'This cannot be undone.'}
             </p>
+            {deleteMedError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] text-[var(--fm-danger-fg)] p-3 flex items-start gap-2 text-sm font-medium"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{deleteMedError}</span>
+              </div>
+            )}
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setDeleteMedTarget(null)} className={CLINIC_BTN_SECONDARY}>
+              <button ref={deleteMedCancelRef} type="button" disabled={busy} onClick={() => setDeleteMedTarget(null)} className={CLINIC_BTN_SECONDARY}>
                 {hi ? 'रद्द करें' : 'Cancel'}
               </button>
               <button type="button" disabled={busy} onClick={() => void handleDeleteMedicine()} className={CLINIC_BTN_DANGER}>
+                {busy && <Loader2 className="w-4 h-4 animate-spin" />}
                 {hi ? 'हटाएँ' : 'Delete'}
               </button>
             </div>
@@ -1259,17 +1635,37 @@ export const ClinicInventoryPage: React.FC<ClinicInventoryPageProps> = ({
 
       {/* Confirm delete batch */}
       {deleteBatchTarget && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className={`${CLINIC_CARD} w-full max-w-sm p-6 space-y-4`}>
-            <h2 className="text-lg font-semibold">{hi ? 'बैच हटाएँ?' : 'Delete batch?'}</h2>
+        <div
+          className="fixed inset-0 z-[60] bg-[var(--fm-overlay)] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="del-batch-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !busy) setDeleteBatchTarget(null);
+          }}
+        >
+          <div className={`${CLINIC_CARD} fm-modal-in bg-[var(--fm-surface-elevated)] w-full max-w-sm p-6 space-y-4`}>
+            <h2 id="del-batch-title" className="font-display text-lg font-semibold text-[var(--fm-text)]">
+              {hi ? 'बैच हटाएँ?' : 'Delete batch?'}
+            </h2>
             <p className="text-sm text-[var(--fm-muted)]">
               Batch {deleteBatchTarget.batchNumber} ({deleteBatchTarget.quantity} units) — {hi ? 'दवा का कुल स्टॉक तदनुसार घट जाएगा।' : 'Medicine total quantity will be adjusted automatically.'}
             </p>
+            {deleteBatchError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] text-[var(--fm-danger-fg)] p-3 flex items-start gap-2 text-sm font-medium"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{deleteBatchError}</span>
+              </div>
+            )}
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setDeleteBatchTarget(null)} className={CLINIC_BTN_SECONDARY}>
+              <button ref={deleteBatchCancelRef} type="button" disabled={busy} onClick={() => setDeleteBatchTarget(null)} className={CLINIC_BTN_SECONDARY}>
                 {hi ? 'रद्द करें' : 'Cancel'}
               </button>
               <button type="button" disabled={busy} onClick={() => void handleDeleteBatch()} className={CLINIC_BTN_DANGER}>
+                {busy && <Loader2 className="w-4 h-4 animate-spin" />}
                 {hi ? 'हटाएँ' : 'Delete'}
               </button>
             </div>

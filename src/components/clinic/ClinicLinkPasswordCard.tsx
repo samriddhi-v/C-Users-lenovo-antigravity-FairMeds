@@ -115,8 +115,8 @@ export const ClinicLinkPasswordCard: React.FC<ClinicLinkPasswordCardProps> = ({
     <div className={`${CLINIC_CARD} p-6 space-y-5`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-[var(--fm-accent)]/12 border border-[var(--fm-accent)]/25 flex items-center justify-center shrink-0">
-            <KeyRound className="w-5 h-5 text-[var(--fm-accent)]" />
+          <div className="w-10 h-10 rounded-xl bg-[var(--fm-info-bg)] border border-[var(--fm-info-border)] flex items-center justify-center shrink-0">
+            <KeyRound className="w-5 h-5 text-[var(--fm-info-fg)]" />
           </div>
           <div className="min-w-0">
             <h2 className="text-base font-semibold text-[var(--fm-text)]">
@@ -149,7 +149,7 @@ export const ClinicLinkPasswordCard: React.FC<ClinicLinkPasswordCardProps> = ({
       {successMsg && (
         <div
           role="status"
-          className="rounded-xl border border-[var(--fm-accent)]/35 bg-[var(--fm-accent)]/10 p-3 flex items-start gap-2.5 text-sm text-[var(--fm-accent)]"
+          className="rounded-xl border border-[var(--fm-success-border)] bg-[var(--fm-success-bg)] p-3 flex items-start gap-2.5 text-sm font-medium text-[var(--fm-success-fg)]"
         >
           <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{successMsg}</span>
@@ -159,7 +159,7 @@ export const ClinicLinkPasswordCard: React.FC<ClinicLinkPasswordCardProps> = ({
       {localError && (
         <div
           role="alert"
-          className="rounded-xl border border-[var(--fm-danger)]/35 bg-[var(--fm-danger)]/10 p-3 flex items-start gap-2.5 text-sm text-[var(--fm-danger)]"
+          className="rounded-xl border border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] p-3 flex items-start gap-2.5 text-sm font-medium text-[var(--fm-danger-fg)]"
         >
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{localError}</span>
@@ -274,8 +274,8 @@ export const ClinicLinkPasswordCard: React.FC<ClinicLinkPasswordCardProps> = ({
           </p>
 
           {needsReauth && !reauthVerified && (
-            <div className="rounded-xl border border-[var(--fm-warn)]/35 bg-[var(--fm-warn)]/10 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="text-[var(--fm-warn)]">
+            <div className="rounded-xl border border-[var(--fm-warn-border)] bg-[var(--fm-warn-bg)] p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-medium text-[var(--fm-warn-fg)]">
                 {hi
                   ? 'आगे बढ़ने से पहले कृपया Google पहचान की पुनः पुष्टि करें।'
                   : 'Re-verify your Google session to continue linking.'}
@@ -284,7 +284,7 @@ export const ClinicLinkPasswordCard: React.FC<ClinicLinkPasswordCardProps> = ({
                 type="button"
                 disabled={authSession.reauthenticatingGoogle}
                 onClick={() => void handleReauth()}
-                className={`${CLINIC_BTN_SECONDARY} min-h-[34px] text-xs`}
+                className={`${CLINIC_BTN_SECONDARY} min-h-[36px] text-xs`}
               >
                 {authSession.reauthenticatingGoogle && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 {hi ? 'Google से पुनः पुष्टि करें' : 'Verify with Google'}
@@ -322,7 +322,7 @@ export const ClinicLinkPasswordCard: React.FC<ClinicLinkPasswordCardProps> = ({
     return (
       <div className="max-w-lg mx-auto py-10 px-4 space-y-5 fm-enter">
         <div className="text-center space-y-1.5">
-          <h1 className="font-[Fraunces,Georgia,serif] text-2xl sm:text-3xl font-semibold text-[var(--fm-text)]">
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--fm-text)]">
             {hi ? 'ईमेल/पासवर्ड साइन-इन सेट करें' : 'Set up email/password login'}
           </h1>
           <p className="text-sm text-[var(--fm-muted)]">

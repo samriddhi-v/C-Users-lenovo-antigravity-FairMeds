@@ -13,9 +13,9 @@ export const StockHealthDonutChart: React.FC<{
   const c = 2 * Math.PI * r;
 
   const segments = [
-    { label: 'Healthy Stock', value: healthyCount, color: '#315B4B' },
-    { label: 'Low Stock', value: lowCount, color: '#D0B17B' },
-    { label: 'Out of Stock', value: outCount, color: '#B96F58' },
+    { label: 'Healthy Stock', value: healthyCount, color: 'var(--fm-chart-healthy)' },
+    { label: 'Low Stock', value: lowCount, color: 'var(--fm-chart-warn)' },
+    { label: 'Out of Stock', value: outCount, color: 'var(--fm-chart-danger)' },
   ];
 
   let offset = 0;
@@ -106,30 +106,30 @@ export const StockMovementBarChart: React.FC<{
   const yTicks = [0, Math.round(maxVal / 2), maxVal];
 
   const bars = [
-    { label: 'Added', value: added, gradId: `barForest-${uid}`, stroke: '#244536', x: 56 },
-    { label: 'Sold', value: sold, gradId: `barTerra-${uid}`, stroke: '#9A533E', x: 162 },
-    { label: 'Adjust / Return', value: adjustments, gradId: `barBrass-${uid}`, stroke: '#8A6B32', x: 268 },
+    { label: 'Added', value: added, gradId: `barForest-${uid}`, stroke: 'var(--fm-chart-healthy)', x: 56 },
+    { label: 'Sold', value: sold, gradId: `barTerra-${uid}`, stroke: 'var(--fm-chart-secondary)', x: 162 },
+    { label: 'Adjust / Return', value: adjustments, gradId: `barBrass-${uid}`, stroke: 'var(--fm-chart-warn)', x: 268 },
   ];
 
   return (
     <svg
       viewBox="0 0 380 175"
-      className="w-full h-44 bg-[var(--fm-surface-alt)] border border-[var(--fm-border)] rounded-xl"
+      className="w-full h-44 bg-[var(--fm-surface-2)] border border-[var(--fm-border)] rounded-xl"
       role="img"
       aria-label="Stock movement comparison chart"
     >
       <defs>
         <linearGradient id={`barForest-${uid}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#3B6B58" />
-          <stop offset="100%" stopColor="#244536" />
+          <stop offset="0%" stopColor="var(--fm-chart-healthy-soft)" />
+          <stop offset="100%" stopColor="var(--fm-chart-healthy)" />
         </linearGradient>
         <linearGradient id={`barTerra-${uid}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#CA7F67" />
-          <stop offset="100%" stopColor="#A65A43" />
+          <stop offset="0%" stopColor="var(--fm-chart-secondary-soft)" />
+          <stop offset="100%" stopColor="var(--fm-chart-secondary)" />
         </linearGradient>
         <linearGradient id={`barBrass-${uid}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#DFBF84" />
-          <stop offset="100%" stopColor="#B8904C" />
+          <stop offset="0%" stopColor="var(--fm-chart-warn-soft)" />
+          <stop offset="100%" stopColor="var(--fm-chart-warn)" />
         </linearGradient>
       </defs>
 
@@ -260,14 +260,14 @@ export const ExpiryRescueTrendChart: React.FC<{
   return (
     <svg
       viewBox={`0 0 ${w} ${h}`}
-      className="w-full h-28 bg-[var(--fm-surface)] border border-[#A7B5A0]/60 rounded-xl"
+      className="w-full h-28 bg-[var(--fm-surface)] border border-[var(--fm-success-border)] rounded-xl"
       role="img"
       aria-label="Cumulative expiry rescue savings trend"
     >
       <defs>
         <linearGradient id={`rescueArea-${uid}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#315B4B" stopOpacity="0.34" />
-          <stop offset="100%" stopColor="#A7B5A0" stopOpacity="0.03" />
+          <stop offset="0%" stopColor="var(--fm-chart-area)" stopOpacity="0.34" />
+          <stop offset="100%" stopColor="var(--fm-chart-area)" stopOpacity="0.02" />
         </linearGradient>
       </defs>
 
@@ -283,7 +283,7 @@ export const ExpiryRescueTrendChart: React.FC<{
           cx={pt.x}
           cy={pt.y}
           r={i === coords.length - 1 ? 4.2 : 3}
-          fill={i === coords.length - 1 ? '#D0B17B' : 'var(--fm-surface)'}
+          fill={i === coords.length - 1 ? 'var(--fm-chart-warn)' : 'var(--fm-surface)'}
           stroke="var(--fm-chart-line)"
           strokeWidth="1.8"
         />
@@ -327,10 +327,10 @@ export const PoolProgressRing: React.FC<{
               stroke={
                 filled
                   ? unlocked
-                    ? '#315B4B'
+                    ? 'var(--fm-chart-healthy)'
                     : idx === participating - 1
-                    ? '#B96F58'
-                    : '#315B4B'
+                    ? 'var(--fm-chart-secondary)'
+                    : 'var(--fm-chart-healthy)'
                   : 'var(--fm-chart-track)'
               }
               strokeWidth="6.5"

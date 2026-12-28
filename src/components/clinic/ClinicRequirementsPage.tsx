@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -88,6 +88,60 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
   // Confirm delete draft modal
   const [deleteTarget, setDeleteTarget] = useState<ClinicRequirement | null>(null);
 
+  // Inline modal errors (never hidden behind modal backdrop)
+  const [formError, setFormError] = useState<string | null>(null);
+  const [approveError, setApproveError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  // Focus restoration & initial modal focus refs
+  const lastFocusRef = useRef<HTMLElement | null>(null);
+  const formFirstFieldRef = useRef<HTMLInputElement | null>(null);
+  const approveInputRef = useRef<HTMLInputElement | null>(null);
+  const deleteCancelRef = useRef<HTMLButtonElement | null>(null);
+
+  const anyModalOpen = formOpen || Boolean(approveTarget) || Boolean(deleteTarget);
+
+  useEffect(() => {
+    if (!anyModalOpen) return;
+    lastFocusRef.current = document.activeElement as HTMLElement | null;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (deleteTarget && busyId !== deleteTarget.id) {
+        setDeleteTarget(null);
+        setDeleteError(null);
+      } else if (approveTarget && busyId !== approveTarget.id) {
+        setApproveTarget(null);
+        setApproveError(null);
+      } else if (formOpen && !saving) {
+        setFormOpen(false);
+        setFormError(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      lastFocusRef.current?.focus();
+    };
+  }, [anyModalOpen, formOpen, approveTarget, deleteTarget, saving, busyId]);
+
+  useEffect(() => {
+    if (formOpen) {
+      window.setTimeout(() => formFirstFieldRef.current?.focus(), 0);
+    }
+  }, [formOpen]);
+
+  useEffect(() => {
+    if (approveTarget) {
+      window.setTimeout(() => approveInputRef.current?.focus(), 0);
+    }
+  }, [approveTarget]);
+
+  useEffect(() => {
+    if (deleteTarget) {
+      window.setTimeout(() => deleteCancelRef.current?.focus(), 0);
+    }
+  }, [deleteTarget]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return clinic.requirements.filter((r) => {
@@ -113,6 +167,7 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
     setUrgency('routine');
     setRequiredByDate('');
     setNotes('');
+    setFormError(null);
     setFeedback(null);
     setFormOpen(true);
   };
@@ -136,6 +191,7 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
     setUrgency(req.urgency);
     setRequiredByDate(req.requiredByDate || '');
     setNotes(req.notes || '');
+    setFormError(null);
     setFeedback(null);
     setFormOpen(true);
   };
@@ -155,16 +211,16 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
     if (saving) return;
     const qty = Number(requestedQty);
     if (!medicineName.trim() || department.trim().length < 2 || !Number.isFinite(qty) || qty < 1) {
-      setFeedback({
-        type: 'err',
-        msg: hi
+      setFormError(
+        hi
           ? 'दवा का नाम, विभाग और कम से कम 1 मात्रा दर्ज करें।'
-          : 'Enter medicine name, department, and a quantity of at least 1.',
-      });
+          : 'Enter medicine name, department, and a quantity of at least 1.'
+      );
       return;
     }
 
     setSaving(true);
+    setFormError(null);
     setFeedback(null);
     try {
       const actorName =
@@ -213,9 +269,10 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
               : 'Requirement saved as draft.',
         });
       }
+      setFormError(null);
       setFormOpen(false);
     } catch (err) {
-      setFeedback({ type: 'err', msg: classifyClinicError(err).message });
+      setFormError(classifyClinicError(err).message);
     } finally {
       setSaving(false);
     }
@@ -239,16 +296,17 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
     if (!approveTarget) return;
     const qty = Number(approvedQty);
     if (!Number.isFinite(qty) || qty < 0) {
-      setFeedback({ type: 'err', msg: hi ? 'वैध स्वीकृत मात्रा दर्ज करें।' : 'Enter a valid approved quantity.' });
+      setApproveError(hi ? 'वैध स्वीकृत मात्रा दर्ज करें।' : 'Enter a valid approved quantity.');
       return;
     }
     setBusyId(approveTarget.id);
+    setApproveError(null);
     try {
       await clinic.approveRequirement(approveTarget.id, qty, approveNotes.trim() || undefined);
       setFeedback({ type: 'ok', msg: hi ? 'माँग स्वीकृत हो गई।' : 'Requirement approved.' });
       setApproveTarget(null);
     } catch (err) {
-      setFeedback({ type: 'err', msg: classifyClinicError(err).message });
+      setApproveError(classifyClinicError(err).message);
     } finally {
       setBusyId(null);
     }
@@ -274,12 +332,8 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
     setBusyId(req.id);
     setFeedback(null);
     try {
-      if (canApprove || req.status === 'approved' || req.status === 'ordered') {
-        if (req.status === 'approved' || req.status === 'ordered') {
-          await clinic.progressRequirement(req.id, { status: 'cancelled' });
-        } else {
-          await clinic.updateRequirement(req.id, { status: 'cancelled' });
-        }
+      if (req.status === 'approved' || req.status === 'ordered') {
+        await clinic.progressRequirement(req.id, { status: 'cancelled' });
       } else {
         await clinic.updateRequirement(req.id, { status: 'cancelled' });
       }
@@ -294,12 +348,13 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
   const handleDeleteConfirm = async () => {
     if (!deleteTarget) return;
     setBusyId(deleteTarget.id);
+    setDeleteError(null);
     try {
       await clinic.deleteRequirement(deleteTarget.id);
       setFeedback({ type: 'ok', msg: hi ? 'ड्राफ्ट माँग हटाई गई।' : 'Draft requirement deleted.' });
       setDeleteTarget(null);
     } catch (err) {
-      setFeedback({ type: 'err', msg: classifyClinicError(err).message });
+      setDeleteError(classifyClinicError(err).message);
     } finally {
       setBusyId(null);
     }
@@ -343,10 +398,10 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
       {feedback && (
         <div
           role={feedback.type === 'err' ? 'alert' : 'status'}
-          className={`rounded-xl border p-3 flex items-center gap-2.5 text-sm ${
+          className={`rounded-xl border px-4 py-3 flex items-center gap-2.5 text-sm ${
             feedback.type === 'err'
-              ? 'border-[var(--fm-danger)]/35 bg-[var(--fm-danger)]/10 text-[var(--fm-danger)]'
-              : 'border-[var(--fm-accent)]/35 bg-[var(--fm-accent)]/10 text-[var(--fm-accent)]'
+              ? 'border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] text-[var(--fm-danger-fg)]'
+              : 'border-[var(--fm-success-border)] bg-[var(--fm-success-bg)] text-[var(--fm-success-fg)]'
           }`}
         >
           {feedback.type === 'err' ? (
@@ -355,54 +410,72 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
             <CheckCircle2 className="w-4 h-4 shrink-0" />
           )}
           <span className="flex-1">{feedback.msg}</span>
-          <button type="button" onClick={() => setFeedback(null)} className="cursor-pointer">
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            aria-label={hi ? 'सूचना बंद करें' : 'Dismiss message'}
+            className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg hover:bg-[var(--fm-hover)] cursor-pointer shrink-0"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {/* Status progress summary */}
-      <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
-        {(['draft', 'submitted', 'approved', 'ordered', 'fulfilled', 'cancelled'] as const).map((st) => (
-          <button
-            key={st}
-            type="button"
-            onClick={() => setStatusFilter(statusFilter === st ? 'all' : st)}
-            className={`${CLINIC_CARD} px-3 py-2.5 text-left cursor-pointer ${
-              statusFilter === st ? 'border-[var(--fm-accent)]' : ''
-            }`}
-          >
-            <p className="text-[11px] text-[var(--fm-muted)] truncate">
-              {CLINIC_REQ_STATUS_LABELS[st][lang]}
-            </p>
-            <p className="text-lg font-semibold tabular-nums text-[var(--fm-text)]">{counts[st]}</p>
-          </button>
-        ))}
+      {/* Status progress summary — 2 columns on 360px mobile to prevent cramped/truncated cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+        {(['draft', 'submitted', 'approved', 'ordered', 'fulfilled', 'cancelled'] as const).map((st) => {
+          const active = statusFilter === st;
+          return (
+            <button
+              key={st}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setStatusFilter(active ? 'all' : st)}
+              className={`${CLINIC_CARD} min-h-[68px] px-3.5 py-3 text-left transition-colors cursor-pointer ${
+                active
+                  ? 'border-[var(--fm-accent)] bg-[var(--fm-surface-2)] ring-1 ring-[var(--fm-accent)]/35'
+                  : 'hover:bg-[var(--fm-surface-2)]'
+              }`}
+            >
+              <p className="text-xs font-medium text-[var(--fm-text-soft)] leading-snug break-words">
+                {CLINIC_REQ_STATUS_LABELS[st][lang]}
+              </p>
+              <p className="font-display text-xl font-semibold tabular-nums text-[var(--fm-heading)] mt-1">
+                {counts[st]}
+              </p>
+            </button>
+          );
+        })}
       </div>
 
       {/* Filter bar */}
       <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
-        <div className="flex flex-wrap gap-1.5">
-          {(['all', 'draft', 'submitted', 'approved', 'ordered', 'fulfilled', 'cancelled'] as const).map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setStatusFilter(st)}
-              className={`min-h-[34px] px-3 rounded-lg text-xs font-medium cursor-pointer ${
-                statusFilter === st
-                  ? 'bg-[var(--fm-accent)] text-[#FFFCF6]'
-                  : 'border border-[var(--fm-border)] bg-[var(--fm-surface)] text-[var(--fm-text-soft)] hover:bg-[var(--fm-surface-2)]'
-              }`}
-            >
-              {st === 'all' ? (hi ? 'सभी' : 'All') : CLINIC_REQ_STATUS_LABELS[st][lang]}
-            </button>
-          ))}
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label={hi ? 'स्थिति फ़िल्टर' : 'Filter by status'}>
+          {(['all', 'draft', 'submitted', 'approved', 'ordered', 'fulfilled', 'cancelled'] as const).map((st) => {
+            const active = statusFilter === st;
+            return (
+              <button
+                key={st}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setStatusFilter(st)}
+                className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[var(--fm-primary-bg)] hover:bg-[var(--fm-primary-hover)] text-[var(--fm-primary-fg)] border border-transparent'
+                    : 'border border-[var(--fm-border-strong)] bg-[var(--fm-surface)] text-[var(--fm-text)] hover:bg-[var(--fm-hover)]'
+                }`}
+              >
+                {st === 'all' ? (hi ? 'सभी' : 'All') : CLINIC_REQ_STATUS_LABELS[st][lang]}
+              </button>
+            );
+          })}
         </div>
 
         <div className="relative sm:w-64">
-          <Search className="w-4 h-4 text-[var(--fm-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-[var(--fm-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
+            aria-label={hi ? 'दवा या विभाग खोजें' : 'Search medicine or department'}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={hi ? 'दवा या विभाग खोजें…' : 'Search medicine or dept…'}
@@ -429,7 +502,7 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full border-collapse">
               <thead>
-                <tr className="bg-[var(--fm-surface-2)]/60">
+                <tr className="bg-[var(--fm-surface-alt)]">
                   <th className={CLINIC_TABLE_TH}>{hi ? 'दवा व विभाग' : 'Medicine & dept'}</th>
                   <th className={CLINIC_TABLE_TH}>{hi ? 'मात्रा' : 'Quantities'}</th>
                   <th className={CLINIC_TABLE_TH}>{hi ? 'तात्कालिकता' : 'Urgency'}</th>
@@ -447,7 +520,7 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
                   const isBusy = busyId === req.id;
 
                   return (
-                    <tr key={req.id} className="hover:bg-[var(--fm-surface-2)]/40 transition-colors">
+                    <tr key={req.id} className="hover:bg-[var(--fm-surface-2)] transition-colors">
                       <td className={CLINIC_TABLE_TD}>
                         <p className="font-medium text-[var(--fm-text)]">
                           {req.medicineName}{' '}
@@ -493,10 +566,11 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
                             <button
                               type="button"
                               onClick={() => openEdit(req)}
-                              className="p-1.5 rounded-lg border border-[var(--fm-border)] hover:bg-[var(--fm-surface-2)] cursor-pointer"
+                              aria-label={hi ? `${req.medicineName} संपादित करें` : `Edit ${req.medicineName}`}
+                              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border border-[var(--fm-border-strong)] bg-[var(--fm-surface)] text-[var(--fm-text)] hover:bg-[var(--fm-hover)] cursor-pointer transition-colors"
                               title={hi ? 'संपादित करें' : 'Edit'}
                             >
-                              <Edit3 className="w-3.5 h-3.5" />
+                              <Edit3 className="w-4 h-4" />
                             </button>
                           )}
                           {canEditThis && req.status === 'draft' && (
@@ -504,9 +578,9 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
                               type="button"
                               disabled={isBusy}
                               onClick={() => void handleSubmitDraft(req)}
-                              className="inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-lg bg-[var(--fm-accent)] text-[#FFFCF6] text-xs font-medium cursor-pointer"
+                              className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-[var(--fm-primary-bg)] hover:bg-[var(--fm-primary-hover)] text-[var(--fm-primary-fg)] text-xs font-semibold cursor-pointer disabled:opacity-55 transition-colors"
                             >
-                              <Send className="w-3 h-3" />
+                              <Send className="w-3.5 h-3.5" />
                               {hi ? 'प्रस्तुत' : 'Submit'}
                             </button>
                           )}
@@ -517,10 +591,11 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
                                 setApproveTarget(req);
                                 setApprovedQty(String(req.requestedQty));
                                 setApproveNotes('');
+                                setApproveError(null);
                               }}
-                              className="inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-lg bg-[var(--fm-accent)] text-[#FFFCF6] text-xs font-medium cursor-pointer"
+                              className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-[var(--fm-primary-bg)] hover:bg-[var(--fm-primary-hover)] text-[var(--fm-primary-fg)] text-xs font-semibold cursor-pointer transition-colors"
                             >
-                              <Check className="w-3 h-3" />
+                              <Check className="w-3.5 h-3.5" />
                               {hi ? 'स्वीकृत' : 'Approve'}
                             </button>
                           )}
@@ -528,7 +603,7 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
                             <button
                               type="button"
                               onClick={() => onCreateOrderFromReq(req)}
-                              className="inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-lg border border-[var(--fm-accent)]/40 text-[var(--fm-accent)] text-xs font-medium hover:bg-[var(--fm-accent)]/10 cursor-pointer"
+                              className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-lg border border-[var(--fm-cyan-border)] bg-[var(--fm-cyan-bg)] text-[var(--fm-accent)] text-xs font-semibold hover:brightness-95 dark:hover:brightness-110 cursor-pointer transition-all"
                             >
                               {hi ? 'ऑर्डर बनाएँ' : 'Order'}
                             </button>
@@ -538,7 +613,7 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
                               type="button"
                               disabled={isBusy}
                               onClick={() => void handleMarkFulfilled(req)}
-                              className="inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-lg border border-[var(--fm-border)] hover:bg-[var(--fm-surface-2)] text-xs font-medium cursor-pointer"
+                              className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-lg border border-[var(--fm-border-strong)] bg-[var(--fm-surface)] text-[var(--fm-text)] hover:bg-[var(--fm-hover)] text-xs font-medium cursor-pointer disabled:opacity-55 transition-colors"
                             >
                               {hi ? 'पूर्ण' : 'Fulfil'}
                             </button>
@@ -549,7 +624,7 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => void handleCancel(req)}
-                                className="min-h-[30px] px-2 rounded-lg text-xs text-[var(--fm-danger)] hover:bg-[var(--fm-danger)]/10 cursor-pointer"
+                                className="min-h-[36px] px-2.5 rounded-lg text-xs font-medium text-[var(--fm-danger-fg)] hover:bg-[var(--fm-danger-bg)] cursor-pointer disabled:opacity-55 transition-colors"
                               >
                                 {hi ? 'रद्द' : 'Cancel'}
                               </button>
@@ -557,11 +632,15 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
                           {clinic.isOwner && req.status === 'draft' && (
                             <button
                               type="button"
-                              onClick={() => setDeleteTarget(req)}
-                              className="p-1.5 rounded-lg text-[var(--fm-danger)] hover:bg-[var(--fm-danger)]/10 cursor-pointer"
+                              onClick={() => {
+                                setDeleteError(null);
+                                setDeleteTarget(req);
+                              }}
+                              aria-label={hi ? `${req.medicineName} ड्राफ्ट हटाएँ` : `Delete draft ${req.medicineName}`}
+                              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-[var(--fm-danger-fg)] hover:bg-[var(--fm-danger-bg)] cursor-pointer transition-colors"
                               title={hi ? 'ड्राफ्ट हटाएँ' : 'Delete draft'}
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-4 h-4" />
                             </button>
                           )}
                         </div>
@@ -577,10 +656,21 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
 
       {/* Create/Edit Requirement Modal */}
       {formOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className={`${CLINIC_CARD} w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-4`}>
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-[var(--fm-text)]">
+        <div
+          className="fixed inset-0 z-[60] bg-[var(--fm-overlay)] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="req-form-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !saving) {
+              setFormOpen(false);
+              setFormError(null);
+            }
+          }}
+        >
+          <div className={`${CLINIC_CARD} fm-modal-in w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4 bg-[var(--fm-surface-elevated)]`}>
+            <div className="flex items-center justify-between gap-2">
+              <h2 id="req-form-modal-title" className="text-lg font-semibold text-[var(--fm-heading)]">
                 {editing
                   ? hi
                     ? 'माँग संपादित करें'
@@ -589,15 +679,37 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
                   ? 'नई दवा माँग बनाएँ'
                   : 'New medicine requirement'}
               </h2>
-              <button type="button" onClick={() => setFormOpen(false)} className="p-1 cursor-pointer">
+              <button
+                type="button"
+                disabled={saving}
+                aria-label={hi ? 'मोडल बंद करें' : 'Close dialog'}
+                onClick={() => {
+                  setFormOpen(false);
+                  setFormError(null);
+                }}
+                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-[var(--fm-text-soft)] hover:bg-[var(--fm-hover)] cursor-pointer disabled:opacity-50"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
+            {formError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] px-3.5 py-2.5 flex items-start gap-2 text-sm text-[var(--fm-danger-fg)]"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span className="flex-1">{formError}</span>
+              </div>
+            )}
+
             {!editing && clinic.medicines.length > 0 && (
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'मौजूदा दवा से चुनें (वैकल्पिक)' : 'Link existing medicine (optional)'}</label>
+                <label htmlFor="req-medicine-select" className={CLINIC_LABEL}>
+                  {hi ? 'मौजूदा दवा से चुनें (वैकल्पिक)' : 'Link existing medicine (optional)'}
+                </label>
                 <select
+                  id="req-medicine-select"
                   value={medicineId}
                   onChange={(e) => handleSelectMedicine(e.target.value)}
                   className={CLINIC_INPUT}
@@ -614,18 +726,28 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div className="sm:col-span-2">
-                <label className={CLINIC_LABEL}>{hi ? 'दवा का नाम *' : 'Medicine name *'}</label>
+                <label htmlFor="req-medicine-name" className={CLINIC_LABEL}>
+                  {hi ? 'दवा का नाम *' : 'Medicine name *'}
+                </label>
                 <input
+                  ref={formFirstFieldRef}
+                  id="req-medicine-name"
                   type="text"
                   value={medicineName}
-                  onChange={(e) => setMedicineName(e.target.value)}
+                  onChange={(e) => {
+                    setMedicineName(e.target.value);
+                    if (formError) setFormError(null);
+                  }}
                   placeholder="Paracetamol 650mg"
                   className={CLINIC_INPUT}
                 />
               </div>
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'सॉल्ट / कंपोज़िशन' : 'Composition'}</label>
+                <label htmlFor="req-composition" className={CLINIC_LABEL}>
+                  {hi ? 'सॉल्ट / कंपोज़िशन' : 'Composition'}
+                </label>
                 <input
+                  id="req-composition"
                   type="text"
                   value={composition}
                   onChange={(e) => setComposition(e.target.value)}
@@ -633,8 +755,11 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
                 />
               </div>
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'स्ट्रेंथ' : 'Strength'}</label>
+                <label htmlFor="req-strength" className={CLINIC_LABEL}>
+                  {hi ? 'स्ट्रेंथ' : 'Strength'}
+                </label>
                 <input
+                  id="req-strength"
                   type="text"
                   value={strength}
                   onChange={(e) => setStrength(e.target.value)}
@@ -643,29 +768,48 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
                 />
               </div>
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'विभाग *' : 'Department *'}</label>
+                <label htmlFor="req-department" className={CLINIC_LABEL}>
+                  {hi ? 'विभाग *' : 'Department *'}
+                </label>
                 <input
+                  id="req-department"
                   type="text"
                   value={department}
-                  onChange={(e) => setDepartment(e.target.value)}
+                  onChange={(e) => {
+                    setDepartment(e.target.value);
+                    if (formError) setFormError(null);
+                  }}
                   placeholder="General OPD"
                   className={CLINIC_INPUT}
                 />
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className={CLINIC_LABEL}>{hi ? 'मात्रा *' : 'Quantity *'}</label>
+                  <label htmlFor="req-quantity" className={CLINIC_LABEL}>
+                    {hi ? 'मात्रा *' : 'Quantity *'}
+                  </label>
                   <input
+                    id="req-quantity"
                     type="number"
                     min={1}
                     value={requestedQty}
-                    onChange={(e) => setRequestedQty(e.target.value)}
+                    onChange={(e) => {
+                      setRequestedQty(e.target.value);
+                      if (formError) setFormError(null);
+                    }}
                     className={`${CLINIC_INPUT} tabular-nums`}
                   />
                 </div>
                 <div>
-                  <label className={CLINIC_LABEL}>{hi ? 'इकाई' : 'Unit'}</label>
-                  <select value={unit} onChange={(e) => setUnit(e.target.value as ClinicUnit)} className={CLINIC_INPUT}>
+                  <label htmlFor="req-unit" className={CLINIC_LABEL}>
+                    {hi ? 'इकाई' : 'Unit'}
+                  </label>
+                  <select
+                    id="req-unit"
+                    value={unit}
+                    onChange={(e) => setUnit(e.target.value as ClinicUnit)}
+                    className={CLINIC_INPUT}
+                  >
                     {UNIT_OPTIONS.map((u) => (
                       <option key={u} value={u}>
                         {CLINIC_UNIT_LABELS[u][lang]}
@@ -675,8 +819,11 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
                 </div>
               </div>
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'तात्कालिकता' : 'Urgency'}</label>
+                <label htmlFor="req-urgency" className={CLINIC_LABEL}>
+                  {hi ? 'तात्कालिकता' : 'Urgency'}
+                </label>
                 <select
+                  id="req-urgency"
                   value={urgency}
                   onChange={(e) => setUrgency(e.target.value as ClinicRequirementUrgency)}
                   className={CLINIC_INPUT}
@@ -689,8 +836,11 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
                 </select>
               </div>
               <div>
-                <label className={CLINIC_LABEL}>{hi ? 'आवश्यक तिथि' : 'Required by'}</label>
+                <label htmlFor="req-needed-by" className={CLINIC_LABEL}>
+                  {hi ? 'आवश्यक तिथि' : 'Required by'}
+                </label>
                 <input
+                  id="req-needed-by"
                   type="date"
                   value={requiredByDate}
                   onChange={(e) => setRequiredByDate(e.target.value)}
@@ -698,8 +848,11 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className={CLINIC_LABEL}>{hi ? 'टिप्पणी' : 'Notes'}</label>
+                <label htmlFor="req-notes" className={CLINIC_LABEL}>
+                  {hi ? 'टिप्पणी' : 'Notes'}
+                </label>
                 <textarea
+                  id="req-notes"
                   rows={2}
                   maxLength={300}
                   value={notes}
@@ -710,7 +863,15 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
             </div>
 
             <div className="flex flex-wrap justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setFormOpen(false)} className={CLINIC_BTN_SECONDARY}>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => {
+                  setFormOpen(false);
+                  setFormError(null);
+                }}
+                className={CLINIC_BTN_SECONDARY}
+              >
                 {hi ? 'रद्द करें' : 'Cancel'}
               </button>
               <button
@@ -738,34 +899,78 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
 
       {/* Approve Modal */}
       {approveTarget && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <form onSubmit={handleApproveSubmit} className={`${CLINIC_CARD} w-full max-w-md p-6 space-y-4`}>
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-[var(--fm-text)]">
+        <div
+          className="fixed inset-0 z-[60] bg-[var(--fm-overlay)] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="req-approve-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && busyId !== approveTarget.id) {
+              setApproveTarget(null);
+              setApproveError(null);
+            }
+          }}
+        >
+          <form
+            onSubmit={handleApproveSubmit}
+            className={`${CLINIC_CARD} fm-modal-in w-full max-w-md p-5 sm:p-6 space-y-4 bg-[var(--fm-surface-elevated)]`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 id="req-approve-modal-title" className="text-lg font-semibold text-[var(--fm-heading)]">
                 {hi ? 'माँग स्वीकृत करें' : 'Approve requirement'}
               </h2>
-              <button type="button" onClick={() => setApproveTarget(null)} className="cursor-pointer">
+              <button
+                type="button"
+                disabled={busyId === approveTarget.id}
+                aria-label={hi ? 'मोडल बंद करें' : 'Close dialog'}
+                onClick={() => {
+                  setApproveTarget(null);
+                  setApproveError(null);
+                }}
+                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-[var(--fm-text-soft)] hover:bg-[var(--fm-hover)] cursor-pointer disabled:opacity-50"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-sm text-[var(--fm-muted)]">
+
+            {approveError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] px-3.5 py-2.5 flex items-start gap-2 text-sm text-[var(--fm-danger-fg)]"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span className="flex-1">{approveError}</span>
+              </div>
+            )}
+
+            <p className="text-sm text-[var(--fm-text-soft)]">
               {approveTarget.medicineName} · {approveTarget.department} ({approveTarget.requestedQty}{' '}
-              {CLINIC_UNIT_LABELS[approveTarget.unit][lang]} requested)
+              {CLINIC_UNIT_LABELS[approveTarget.unit][lang]} {hi ? 'माँगी गई' : 'requested'})
             </p>
             <div>
-              <label className={CLINIC_LABEL}>{hi ? 'स्वीकृत मात्रा' : 'Approved quantity'}</label>
+              <label htmlFor="req-approved-qty" className={CLINIC_LABEL}>
+                {hi ? 'स्वीकृत मात्रा' : 'Approved quantity'}
+              </label>
               <input
+                ref={approveInputRef}
+                id="req-approved-qty"
                 type="number"
                 min={0}
                 required
                 value={approvedQty}
-                onChange={(e) => setApprovedQty(e.target.value)}
+                onChange={(e) => {
+                  setApprovedQty(e.target.value);
+                  if (approveError) setApproveError(null);
+                }}
                 className={`${CLINIC_INPUT} tabular-nums`}
               />
             </div>
             <div>
-              <label className={CLINIC_LABEL}>{hi ? 'टिप्पणी (वैकल्पिक)' : 'Approval notes (optional)'}</label>
+              <label htmlFor="req-approve-notes" className={CLINIC_LABEL}>
+                {hi ? 'टिप्पणी (वैकल्पिक)' : 'Approval notes (optional)'}
+              </label>
               <textarea
+                id="req-approve-notes"
                 rows={2}
                 maxLength={300}
                 value={approveNotes}
@@ -773,8 +978,16 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
                 className={CLINIC_INPUT}
               />
             </div>
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setApproveTarget(null)} className={CLINIC_BTN_SECONDARY}>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                disabled={busyId === approveTarget.id}
+                onClick={() => {
+                  setApproveTarget(null);
+                  setApproveError(null);
+                }}
+                className={CLINIC_BTN_SECONDARY}
+              >
                 {hi ? 'रद्द करें' : 'Cancel'}
               </button>
               <button type="submit" disabled={busyId === approveTarget.id} className={CLINIC_BTN_PRIMARY}>
@@ -788,19 +1001,54 @@ export const ClinicRequirementsPage: React.FC<ClinicRequirementsPageProps> = ({
 
       {/* Confirm delete draft */}
       {deleteTarget && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className={`${CLINIC_CARD} w-full max-w-sm p-6 space-y-4`}>
-            <h2 className="text-lg font-semibold text-[var(--fm-text)]">
+        <div
+          className="fixed inset-0 z-[60] bg-[var(--fm-overlay)] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="req-delete-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && busyId !== deleteTarget.id) {
+              setDeleteTarget(null);
+              setDeleteError(null);
+            }
+          }}
+        >
+          <div className={`${CLINIC_CARD} fm-modal-in w-full max-w-sm p-5 sm:p-6 space-y-4 bg-[var(--fm-surface-elevated)]`}>
+            <h2 id="req-delete-modal-title" className="text-lg font-semibold text-[var(--fm-heading)]">
               {hi ? 'ड्राफ्ट हटाएँ?' : 'Delete draft requirement?'}
             </h2>
-            <p className="text-sm text-[var(--fm-muted)]">
+            {deleteError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] px-3.5 py-2.5 flex items-start gap-2 text-sm text-[var(--fm-danger-fg)]"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span className="flex-1">{deleteError}</span>
+              </div>
+            )}
+            <p className="text-sm text-[var(--fm-text-soft)]">
               {deleteTarget.medicineName} ({deleteTarget.department})
             </p>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setDeleteTarget(null)} className={CLINIC_BTN_SECONDARY}>
+              <button
+                ref={deleteCancelRef}
+                type="button"
+                disabled={busyId === deleteTarget.id}
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setDeleteError(null);
+                }}
+                className={CLINIC_BTN_SECONDARY}
+              >
                 {hi ? 'रद्द करें' : 'Cancel'}
               </button>
-              <button type="button" onClick={() => void handleDeleteConfirm()} disabled={busyId === deleteTarget.id} className={CLINIC_BTN_DANGER}>
+              <button
+                type="button"
+                onClick={() => void handleDeleteConfirm()}
+                disabled={busyId === deleteTarget.id}
+                className={CLINIC_BTN_DANGER}
+              >
+                {busyId === deleteTarget.id && <Loader2 className="w-4 h-4 animate-spin" />}
                 {hi ? 'हटाएँ' : 'Delete'}
               </button>
             </div>

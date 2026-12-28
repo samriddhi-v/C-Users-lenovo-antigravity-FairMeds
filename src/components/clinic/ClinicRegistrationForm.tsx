@@ -17,6 +17,12 @@ import {
 import { classifyClinicError, type ClinicErrorKind } from '../../hooks/useClinicStore';
 import type { ClinicRegistrationStatus, ClinicType } from '../../types/clinic';
 import type { Language } from '../../types/fairmeds';
+import {
+  CLINIC_BTN_PRIMARY,
+  CLINIC_BTN_SECONDARY,
+  CLINIC_INPUT,
+  CLINIC_LABEL,
+} from './clinicUi';
 
 interface ClinicRegistrationFormProps {
   lang: Language;
@@ -127,9 +133,8 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({
     }
   };
 
-  const fieldClass =
-    'mt-1 w-full min-h-[42px] px-3 py-2 rounded-xl border border-[var(--fm-border-strong)] bg-[var(--fm-surface)] text-sm text-[var(--fm-text)] focus:outline-none focus:ring-2 focus:ring-[var(--fm-accent)] disabled:opacity-60';
-  const labelClass = 'block text-xs font-medium text-[var(--fm-heading)]';
+  const fieldClass = `${CLINIC_INPUT} mt-1`;
+  const labelClass = CLINIC_LABEL;
 
   return (
     <form
@@ -141,8 +146,8 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({
       noValidate
     >
       {/* Honest verification notice */}
-      <div className="rounded-2xl border border-[#D0B17B]/55 bg-[var(--fm-honey-wash)] p-4 text-xs leading-relaxed text-[var(--fm-text)] flex items-start gap-3">
-        <ShieldCheck className="w-4 h-4 text-[var(--fm-accent)] shrink-0 mt-0.5" />
+      <div className="rounded-2xl border border-[var(--fm-warn-border)] bg-[var(--fm-warn-bg)] p-4 text-xs leading-relaxed text-[var(--fm-warn-fg)] flex items-start gap-3">
+        <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
         <p>
           {hi
             ? 'पंजीकरण से केवल आपका क्लिनिक रिकॉर्ड (Draft या Submitted) बनता है। सत्यापन (Verification) व्यवस्थापक द्वारा अलग से जाँचा जाता है—यह स्वतः Verified नहीं होता और इससे कोई फार्मेसी खाता नहीं बनता।'
@@ -185,7 +190,7 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({
             <button
               type="button"
               onClick={onRefreshExisting}
-              className="fm-focus min-h-[34px] px-3 rounded-lg border border-current/30 text-xs font-semibold hover:bg-black/5"
+              className="fm-focus min-h-[36px] px-3 rounded-lg border border-current/40 text-xs font-semibold hover:bg-[var(--fm-hover)] cursor-pointer"
             >
               {hi ? 'मौजूदा क्लिनिक लोड करें' : 'Load existing Clinic'}
             </button>
@@ -519,12 +524,12 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({
 
           <div>
             <label htmlFor="clinic-expiry-days" className={labelClass}>
-              {hi ? 'एक्सपायरी अलर्ट (दिन)' : 'Expiry alert window (days)'}
+              {hi ? 'एक्सपायरी अलर्ट (7–365 दिन)' : 'Expiry alert window (7–365 days)'}
             </label>
             <input
               id="clinic-expiry-days"
               type="number"
-              min={1}
+              min={7}
               max={365}
               value={expiryAlertDays}
               onChange={(e) => setExpiryAlertDays(e.target.value)}
@@ -574,7 +579,7 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({
           type="button"
           onClick={() => void handleSubmit('draft')}
           disabled={isSubmitting}
-          className="fm-focus min-h-[44px] px-5 rounded-xl border border-[var(--fm-border-strong)] bg-[var(--fm-surface-alt)] hover:bg-[var(--fm-hover)] text-sm font-semibold text-[var(--fm-heading)] inline-flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
+          className={`${CLINIC_BTN_SECONDARY} min-h-[44px] px-5`}
         >
           {submittingStatus === 'draft' && <Loader2 className="w-4 h-4 animate-spin" />}
           <span>{hi ? 'ड्राफ़्ट सहेजें' : 'Save as draft'}</span>
@@ -583,7 +588,7 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({
         <button
           type="submit"
           disabled={isSubmitting}
-          className="fm-focus min-h-[44px] px-5 rounded-xl bg-[var(--fm-primary-bg)] hover:bg-[var(--fm-primary-hover)] text-sm font-semibold text-[var(--fm-primary-fg)] inline-flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
+          className={`${CLINIC_BTN_PRIMARY} min-h-[44px] px-5`}
         >
           {submittingStatus === 'submitted' ? (
             <Loader2 className="w-4 h-4 animate-spin" />

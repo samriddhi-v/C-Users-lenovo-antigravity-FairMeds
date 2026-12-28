@@ -10,6 +10,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { findCatalogueMatches } from '../lib/catalogue';
 import {
   isSafeHttpUrl,
   mergeMedicineSuggestions,
@@ -47,25 +48,25 @@ function getAvailabilityBadgeMeta(
     case 'available':
       return {
         label: hi ? 'उपलब्ध' : 'Available',
-        cls: 'text-[var(--fm-accent)] bg-[var(--fm-accent)]/10 border-[var(--fm-accent)]/30',
+        cls: 'text-[var(--fm-success-fg)] bg-[var(--fm-success-bg)] border-[var(--fm-success-border)]',
         Icon: CheckCircle2,
       };
     case 'unavailable':
       return {
         label: hi ? 'अनुपलब्ध' : 'Unavailable',
-        cls: 'text-[var(--fm-danger)] bg-[var(--fm-danger)]/10 border-[var(--fm-danger)]/30',
+        cls: 'text-[var(--fm-danger-fg)] bg-[var(--fm-danger-bg)] border-[var(--fm-danger-border)]',
         Icon: XCircle,
       };
     case 'unknown':
       return {
         label: hi ? 'अज्ञात / पुष्टि करें' : 'Unknown',
-        cls: 'text-[var(--fm-warn)] bg-[var(--fm-warn)]/12 border-[var(--fm-warn)]/35',
+        cls: 'text-[var(--fm-warn-fg)] bg-[var(--fm-warn-bg)] border-[var(--fm-warn-border)]',
         Icon: HelpCircle,
       };
     case 'unchecked':
       return {
         label: hi ? 'उपलब्धता नहीं जाँची गई' : 'Not checked yet',
-        cls: 'text-[var(--fm-muted)] bg-[var(--fm-surface-2)] border-[var(--fm-border)]',
+        cls: 'text-[var(--fm-muted)] bg-[var(--fm-surface-alt)] border-[var(--fm-border)]',
         Icon: Globe,
       };
   }
@@ -253,6 +254,14 @@ export const MedicineSearchBox: React.FC<MedicineSearchBoxProps> = ({
     const badge = getAvailabilityBadgeMeta(item.availability.state, hi);
     const BadgeIcon = badge.Icon;
     const firstCitation = item.citations?.find((c) => isSafeHttpUrl(c.url));
+    const cataloguePackSize =
+      item.source === 'catalogue'
+        ? findCatalogueMatches(item.displayName).find(
+            (m) =>
+              m.brandName.toLowerCase() === item.displayName.toLowerCase() &&
+              (!item.strength || m.strength.toLowerCase() === item.strength.toLowerCase())
+          )?.packSize
+        : undefined;
 
     return (
       <li
@@ -319,8 +328,9 @@ export const MedicineSearchBox: React.FC<MedicineSearchBoxProps> = ({
               <span>{badge.label}</span>
             </span>
             {item.source === 'catalogue' && item.mrp !== undefined && (
-              <span className="text-[11px] font-mono text-[var(--fm-muted)]">
+              <span className="text-[11px] font-mono tabular-nums text-[var(--fm-muted)] text-right">
                 MRP ₹{item.mrp.toFixed(2)}
+                {cataloguePackSize ? ` · ${cataloguePackSize}` : ''}
               </span>
             )}
             {item.matchKind === 'fuzzy' && (
@@ -358,7 +368,7 @@ export const MedicineSearchBox: React.FC<MedicineSearchBoxProps> = ({
         placeholder={placeholder}
         className={
           inputClassName ||
-          'w-full min-h-[48px] pl-10 pr-10 bg-[var(--fm-surface)] border border-[var(--fm-border-strong)] rounded-xl text-sm text-[var(--fm-text)] focus:outline-none focus:ring-2 focus:ring-[var(--fm-forest)]'
+          'w-full min-h-[48px] pl-10 pr-10 bg-[var(--fm-input-bg)] border border-[var(--fm-border-strong)] rounded-xl text-sm text-[var(--fm-text)] placeholder:text-[var(--fm-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--fm-focus-ring)] focus:border-[var(--fm-focus-ring)] transition-colors'
         }
       />
 
@@ -373,7 +383,7 @@ export const MedicineSearchBox: React.FC<MedicineSearchBoxProps> = ({
             inputRef.current?.focus();
           }}
           aria-label={hi ? 'खोज साफ करें' : 'Clear search'}
-          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-md text-[var(--fm-muted)] hover:text-[var(--fm-text)] hover:bg-[var(--fm-surface-2)] cursor-pointer z-10"
+          className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[34px] min-w-[34px] flex items-center justify-center rounded-md text-[var(--fm-muted)] hover:text-[var(--fm-text)] hover:bg-[var(--fm-surface-2)] cursor-pointer z-10"
         >
           <X className="w-3.5 h-3.5" />
         </button>
@@ -383,7 +393,8 @@ export const MedicineSearchBox: React.FC<MedicineSearchBoxProps> = ({
         <div
           id={listboxId}
           role="listbox"
-          className="absolute left-0 right-0 top-[calc(100%+6px)] z-40 max-h-[min(28rem,62vh)] overflow-y-auto rounded-xl border border-[var(--fm-border-strong)] bg-[var(--fm-surface)] text-[var(--fm-text)] shadow-[0_18px_40px_-14px_rgba(24,48,37,0.32)]"
+          style={{ boxShadow: 'var(--fm-shadow-popover)' }}
+          className="absolute left-0 right-0 top-[calc(100%+6px)] z-40 max-h-[min(28rem,62vh)] overflow-y-auto rounded-xl border border-[var(--fm-border-strong)] bg-[var(--fm-surface-elevated)] text-[var(--fm-text)]"
         >
           {/* FairMeds Catalogue Group */}
           {catalogueGroup.length > 0 && (

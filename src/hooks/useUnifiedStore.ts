@@ -17,7 +17,15 @@ import {
   OperationType,
   testFirestoreConnection,
 } from '../lib/firebase';
+import {
+  applyDemoPharmacyLocations,
+  DEMO_ECOSYSTEM_ID,
+  DEMO_PHARMACIES,
+  DEMO_SUPPLIERS,
+  normalizePrimaryDemoPharmacyName,
+} from '../lib/demoEcosystem';
 import { createInitialDemoState, type WorkspaceState } from '../lib/demoStore';
+import { calculateSellableStockQty } from '../lib/pharmacyMetrics';
 import {
   isValidPharmacyDemoState,
   LEGACY_PHARMACY_DEMO_STORAGE_KEY,
@@ -27,6 +35,8 @@ import {
   saveDemoEnvelope,
   subscribeDemoStorageEvent,
 } from '../lib/demoPersistence';
+import { resetDemoAccountExtension } from './useAccountUtilities';
+import { resetDemoPharmacyOperatingHours } from '../lib/operatingHoursStore';
 import type {
   ExtractedInvoiceItem,
   Language,
@@ -44,8 +54,13 @@ import type {
 
 function migrateLegacyPharmacyDemoState(raw: unknown): WorkspaceState | null {
   if (!isValidPharmacyDemoState(raw)) return null;
+  // Pre-v4 Bengaluru demo snapshots are cleanly re-seeded to Kesariyapur (Demo), Rajasthan
+  // to avoid mixing legacy Bengaluru pharmacy/supplier IDs with the unified ecosystem.
+  const isKesariyapur =
+    raw.pharmacy.id === 'demo_pharmacy' &&
+    raw.pharmacy.city.toLowerCase().includes('kesariyapur');
+  if (!isKesariyapur) return null;
   const fresh = createInitialDemoState();
-  // Preserve user-edited records while ensuring all arrays exist.
   return {
     pharmacy: { ...fresh.pharmacy, ...raw.pharmacy },
     medicines: raw.medicines,
@@ -62,17 +77,40 @@ function migrateLegacyPharmacyDemoState(raw: unknown): WorkspaceState | null {
   };
 }
 
+function withAuthoritativeDemoLocations(state: WorkspaceState): WorkspaceState {
+  const primary = DEMO_PHARMACIES[0];
+  const pharmacy =
+    state.pharmacy.id === primary.id
+      ? {
+          ...state.pharmacy,
+          name: normalizePrimaryDemoPharmacyName(state.pharmacy.name),
+          address: `${primary.locality}, ${primary.city}`,
+          city: primary.city,
+        }
+      : state.pharmacy;
+  return {
+    ...state,
+    pharmacy,
+    publicAvailability: applyDemoPharmacyLocations(state.publicAvailability),
+  };
+}
+
 function loadLocalDemoState(allowWrite: boolean) {
-  return loadDemoEnvelope<WorkspaceState>({
+  const loaded = loadDemoEnvelope<WorkspaceState>({
     key: PHARMACY_DEMO_STORAGE_KEY,
     legacyKey: LEGACY_PHARMACY_DEMO_STORAGE_KEY,
     schemaVersion: PHARMACY_DEMO_SCHEMA_VERSION,
+    ecosystemId: DEMO_ECOSYSTEM_ID,
     createDefault: createInitialDemoState,
     validate: isValidPharmacyDemoState,
     migrateLegacy: migrateLegacyPharmacyDemoState,
     workspaceLabel: 'Pharmacy',
     allowWrite,
   });
+  return {
+    ...loaded,
+    state: withAuthoritativeDemoLocations(loaded.state),
+  };
 }
 
 function nowLabels() {
@@ -188,7 +226,12 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
   // and keep multiple open preview tabs synchronized via the browser storage event.
   useEffect(() => {
     if (!isPreviewMode) return;
-    saveDemoEnvelope(PHARMACY_DEMO_STORAGE_KEY, PHARMACY_DEMO_SCHEMA_VERSION, demoState);
+    saveDemoEnvelope(
+      PHARMACY_DEMO_STORAGE_KEY,
+      PHARMACY_DEMO_SCHEMA_VERSION,
+      demoState,
+      DEMO_ECOSYSTEM_ID
+    );
   }, [demoState, isPreviewMode]);
 
   useEffect(() => {
@@ -197,7 +240,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
       PHARMACY_DEMO_STORAGE_KEY,
       PHARMACY_DEMO_SCHEMA_VERSION,
       isValidPharmacyDemoState,
-      (synced) => setDemoState(synced)
+      (synced) => setDemoState(withAuthoritativeDemoLocations(synced))
     );
   }, [isPreviewMode]);
 
@@ -405,12 +448,31 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
             (m) => m.brandName.toLowerCase() === input.brandName.trim().toLowerCase()
           );
           const medId = existing ? existing.id : `med_${Date.now()}`;
+          const newBatch: MedicineBatch = {
+            id: `bat_${Date.now()}`,
+            pharmacyId: prev.pharmacy.id,
+            ownerId: prev.pharmacy.id,
+            medicineId: medId,
+            brandName: input.brandName.trim(),
+            batchNumber: input.batchNumber.trim(),
+            expiryDate: input.expiryDate,
+            quantity: Math.max(0, input.quantity),
+            purchasePrice: input.purchasePrice,
+            mrp: input.mrp,
+            supplierName: input.supplierName.trim() || 'Direct Supplier',
+            status: 'active',
+            lastUpdated: date,
+          };
+
+          const nextBatches = [newBatch, ...prev.batches];
+          const nextTotal = calculateSellableStockQty(nextBatches, medId);
+
           const nextMedicines = existing
             ? prev.medicines.map((m) =>
                 m.id === existing.id
                   ? {
                       ...m,
-                      totalQty: m.totalQty + input.quantity,
+                      totalQty: nextTotal,
                       mrp: input.mrp,
                       lastVerifiedAt: stamp,
                       updatedAtLabel: date,
@@ -429,7 +491,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
                   manufacturer: input.manufacturer.trim() || 'Standard Pharma',
                   mrp: input.mrp,
                   reorderThreshold: prev.pharmacy.lowStockDefault,
-                  totalQty: input.quantity,
+                  totalQty: nextTotal,
                   patientVisible: true,
                   fastSlowClass: 'moderate' as const,
                   lastVerifiedAt: stamp,
@@ -437,22 +499,6 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
                 },
                 ...prev.medicines,
               ];
-
-          const newBatch: MedicineBatch = {
-            id: `bat_${Date.now()}`,
-            pharmacyId: prev.pharmacy.id,
-            ownerId: prev.pharmacy.id,
-            medicineId: medId,
-            brandName: input.brandName.trim(),
-            batchNumber: input.batchNumber.trim(),
-            expiryDate: input.expiryDate,
-            quantity: input.quantity,
-            purchasePrice: input.purchasePrice,
-            mrp: input.mrp,
-            supplierName: input.supplierName.trim() || 'Direct Supplier',
-            status: 'active',
-            lastUpdated: date,
-          };
 
           const newLog: StockLogEntry = {
             id: `log_${Date.now()}`,
@@ -473,7 +519,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
           );
           const nextPub = [...prev.publicAvailability];
           if (pubIdx >= 0) {
-            nextPub[pubIdx] = { ...nextPub[pubIdx], inStock: true, mrp: input.mrp, lastVerifiedAt: stamp };
+            nextPub[pubIdx] = { ...nextPub[pubIdx], inStock: nextTotal > 0, mrp: input.mrp, lastVerifiedAt: stamp };
           } else {
             nextPub.unshift({
               id: `pub_${Date.now()}`,
@@ -489,7 +535,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
               strength: input.strength.trim() || 'Regular',
               dosageForm: input.dosageForm.trim() || 'Tablet',
               mrp: input.mrp,
-              inStock: true,
+              inStock: nextTotal > 0,
               alternatives: [],
               lastVerifiedAt: stamp,
               isPublic: true,
@@ -499,7 +545,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
           return {
             ...prev,
             medicines: nextMedicines,
-            batches: [newBatch, ...prev.batches],
+            batches: nextBatches,
             stockLogs: [newLog, ...prev.stockLogs],
             publicAvailability: nextPub,
           };
@@ -518,9 +564,23 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
         ? doc(db, `pharmacies/${uid}/medicines`, existing.id)
         : doc(collection(db, `pharmacies/${uid}/medicines`));
 
+      const addedQty = Math.max(0, input.quantity);
+      const nextCloudTotal = calculateSellableStockQty(
+        [
+          ...cloudBatches,
+          {
+            medicineId: medRef.id,
+            quantity: addedQty,
+            expiryDate: input.expiryDate,
+            status: 'active',
+          },
+        ],
+        medRef.id
+      );
+
       if (existing) {
         bw.update(medRef, {
-          totalQty: existing.totalQty + input.quantity,
+          totalQty: nextCloudTotal,
           mrp: input.mrp,
           lastVerifiedAt: stamp,
           updatedAt: serverTimestamp(),
@@ -536,7 +596,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
           manufacturer: input.manufacturer.trim() || 'Standard Pharma',
           mrp: input.mrp,
           reorderThreshold: 15,
-          totalQty: input.quantity,
+          totalQty: nextCloudTotal,
           patientVisible: true,
           fastSlowClass: 'moderate',
           lastVerifiedAt: stamp,
@@ -552,7 +612,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
         brandName: input.brandName.trim(),
         batchNumber: input.batchNumber.trim(),
         expiryDate: input.expiryDate,
-        quantity: input.quantity,
+        quantity: addedQty,
         purchasePrice: input.purchasePrice,
         mrp: input.mrp,
         supplierName: input.supplierName.trim() || 'Direct Supplier',
@@ -568,7 +628,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
         brandName: input.brandName.trim(),
         batchNumber: input.batchNumber.trim(),
         actionType: 'add',
-        deltaQty: input.quantity,
+        deltaQty: addedQty,
         reason: input.sourceLabel || `Added from ${input.supplierName}`,
         performedBy: performerName,
         createdAt: serverTimestamp(),
@@ -579,7 +639,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
       const pubExists = cloudPublicAvail.some((p) => p.id === pubDocId);
       if (pubExists) {
         bw.update(pubRef, {
-          inStock: true,
+          inStock: nextCloudTotal > 0,
           mrp: input.mrp,
           lastVerifiedAt: stamp,
           isPublic: true,
@@ -598,7 +658,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
           strength: existing?.strength || input.strength || 'Regular',
           dosageForm: existing?.dosageForm || input.dosageForm || 'Tablet',
           mrp: input.mrp,
-          inStock: true,
+          inStock: nextCloudTotal > 0,
           alternatives: [],
           lastVerifiedAt: stamp,
           isPublic: true,
@@ -608,7 +668,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
 
       await bw.commit();
     },
-    [isPreviewMode, assertCloudPharmacyAuthorized, cloudMedicines, cloudPharmacy, cloudPublicAvail, performerName]
+    [isPreviewMode, assertCloudPharmacyAuthorized, cloudBatches, cloudMedicines, cloudPharmacy, cloudPublicAvail, performerName]
   );
 
   const approveInvoiceItems = useCallback(
@@ -735,9 +795,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
               : b
           );
 
-          const medTotal = nextBatches
-            .filter((b) => b.medicineId === input.medicineId)
-            .reduce((acc, b) => acc + b.quantity, 0);
+          const medTotal = calculateSellableStockQty(nextBatches, input.medicineId);
 
           const nextMedicines = prev.medicines.map((m) =>
             m.id === input.medicineId
@@ -786,10 +844,18 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
         updatedAt: serverTimestamp(),
       });
 
-      const otherQty = cloudBatches
-        .filter((b) => b.medicineId === input.medicineId && b.id !== input.batchId)
-        .reduce((acc, b) => acc + b.quantity, 0);
-      const nextTotal = otherQty + Math.max(0, input.newQuantity);
+      const nextCloudBatches = cloudBatches.map((b) =>
+        b.id === input.batchId
+          ? {
+              ...b,
+              quantity: Math.max(0, input.newQuantity),
+              expiryDate: input.newExpiryDate,
+              purchasePrice: input.newPurchasePrice,
+              mrp: input.newMrp,
+            }
+          : b
+      );
+      const nextTotal = calculateSellableStockQty(nextCloudBatches, input.medicineId);
 
       bw.update(doc(db, `pharmacies/${uid}/medicines`, input.medicineId), {
         totalQty: nextTotal,
@@ -889,41 +955,72 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
 
   const recordRescue = useCallback(
     async (batch: MedicineBatch, actionType: RescueCase['actionType'], recoveredAmount: number) => {
-      const { date } = nowLabels();
+      const { date, stamp } = nowLabels();
       if (isPreviewMode) {
-        setDemoState((prev) => ({
-          ...prev,
-          batches: prev.batches.map((b) =>
-            b.id === batch.id ? { ...b, status: 'rescued', lastUpdated: date } : b
-          ),
-          rescueCases: [
-            {
-              id: `rc_${Date.now()}`,
-              pharmacyId: prev.pharmacy.id,
-              ownerId: prev.pharmacy.id,
-              batchId: batch.id,
-              medicineId: batch.medicineId,
-              brandName: batch.brandName,
-              batchNumber: batch.batchNumber,
-              expiryDate: batch.expiryDate,
-              quantity: batch.quantity,
-              valueAtRisk: Math.round(batch.purchasePrice * batch.quantity),
-              recoveredAmount,
-              actionType,
-              status: 'resolved',
-              notes: `Action: ${actionType.replace(/_/g, ' ')}`,
-            },
-            ...prev.rescueCases,
-          ],
-        }));
+        setDemoState((prev) => {
+          const nextBatches = prev.batches.map((b) =>
+            b.id === batch.id ? { ...b, status: 'rescued' as const, lastUpdated: date } : b
+          );
+          const nextTotal = calculateSellableStockQty(nextBatches, batch.medicineId);
+          return {
+            ...prev,
+            batches: nextBatches,
+            medicines: prev.medicines.map((m) =>
+              m.id === batch.medicineId
+                ? { ...m, totalQty: nextTotal, lastVerifiedAt: stamp, updatedAtLabel: date }
+                : m
+            ),
+            publicAvailability: prev.publicAvailability.map((p) =>
+              p.pharmacyId === prev.pharmacy.id && p.brandName === batch.brandName
+                ? { ...p, inStock: nextTotal > 0, lastVerifiedAt: stamp }
+                : p
+            ),
+            rescueCases: [
+              {
+                id: `rc_${Date.now()}`,
+                pharmacyId: prev.pharmacy.id,
+                ownerId: prev.pharmacy.id,
+                batchId: batch.id,
+                medicineId: batch.medicineId,
+                brandName: batch.brandName,
+                batchNumber: batch.batchNumber,
+                expiryDate: batch.expiryDate,
+                quantity: batch.quantity,
+                valueAtRisk: Math.round(batch.purchasePrice * batch.quantity),
+                recoveredAmount,
+                actionType,
+                status: 'resolved',
+                notes: `Action: ${actionType.replace(/_/g, ' ')}`,
+              },
+              ...prev.rescueCases,
+            ],
+          };
+        });
         return;
       }
       const uid = assertCloudPharmacyAuthorized();
       const bw = writeBatch(db);
+      const nextCloudBatches = cloudBatches.map((b) =>
+        b.id === batch.id ? { ...b, status: 'rescued' as const } : b
+      );
+      const nextCloudTotal = calculateSellableStockQty(nextCloudBatches, batch.medicineId);
       bw.update(doc(db, `pharmacies/${uid}/batches`, batch.id), {
         status: 'rescued',
         updatedAt: serverTimestamp(),
       });
+      bw.update(doc(db, `pharmacies/${uid}/medicines`, batch.medicineId), {
+        totalQty: nextCloudTotal,
+        lastVerifiedAt: stamp,
+        updatedAt: serverTimestamp(),
+      });
+      const pubDocId = `${uid.slice(0, 12)}_${batch.medicineId}`;
+      if (cloudPublicAvail.some((p) => p.id === pubDocId)) {
+        bw.update(doc(db, 'publicAvailability', pubDocId), {
+          inStock: nextCloudTotal > 0,
+          lastVerifiedAt: stamp,
+          updatedAt: serverTimestamp(),
+        });
+      }
       bw.set(doc(collection(db, `pharmacies/${uid}/rescueCases`)), {
         pharmacyId: uid,
         ownerId: uid,
@@ -943,7 +1040,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
       });
       await bw.commit();
     },
-    [isPreviewMode, assertCloudPharmacyAuthorized]
+    [cloudBatches, cloudPublicAvail, isPreviewMode, assertCloudPharmacyAuthorized]
   );
 
   const placeSupplierOrder = useCallback(
@@ -1101,6 +1198,23 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
       const targetPool = pools.find((p) => p.id === poolId);
       if (!targetPool) return;
 
+      const availableSuppliers = suppliers.length > 0 ? suppliers : [...DEMO_SUPPLIERS];
+      const primarySupplier =
+        availableSuppliers.find((s) => s.name === targetPool.bestSupplierName) ||
+        availableSuppliers[0];
+      const secondarySupplier =
+        availableSuppliers.find((s) => s.id !== primarySupplier.id) || primarySupplier;
+
+      const bestUnit = Math.round(targetPool.baselineUnitPrice * 0.88 * 100) / 100;
+      const altUnit = Math.round(targetPool.baselineUnitPrice * 0.9 * 100) / 100;
+      const quotesSummary =
+        secondarySupplier.id !== primarySupplier.id
+          ? [
+              `${primarySupplier.name} · ₹${bestUnit.toFixed(2)}/unit · 24h`,
+              `${secondarySupplier.name} · ₹${altUnit.toFixed(2)}/unit · 48h`,
+            ]
+          : [`${primarySupplier.name} · ₹${bestUnit.toFixed(2)}/unit · 24h`];
+
       if (isPreviewMode) {
         setDemoState((prev) => ({
           ...prev,
@@ -1110,12 +1224,9 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
                   ...p,
                   status: 'quotes_ready',
                   rfqDraftText,
-                  bestQuotePrice: Math.round(p.baselineUnitPrice * 0.88 * 100) / 100,
-                  bestSupplierName: 'Kaveri Pharma Distributors (Demo)',
-                  quotesSummary: [
-                    `Kaveri Pharma Distributors (Demo) · ₹${(p.baselineUnitPrice * 0.88).toFixed(2)}/unit · 24h`,
-                    `Bharati Micro Distributors (Demo) · ₹${(p.baselineUnitPrice * 0.9).toFixed(2)}/unit · 48h`,
-                  ],
+                  bestQuotePrice: bestUnit,
+                  bestSupplierName: primarySupplier.name,
+                  quotesSummary,
                 }
               : p
           ),
@@ -1127,17 +1238,14 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
       const bw = writeBatch(db);
       bw.update(doc(db, 'procurementPools', poolId), {
         status: 'quotes_ready',
-        bestQuotePrice: Math.round(targetPool.baselineUnitPrice * 0.88 * 100) / 100,
-        bestSupplierName: 'Kaveri Pharma Distributors',
-        quotesSummary: [
-          `Kaveri Pharma Distributors · ₹${(targetPool.baselineUnitPrice * 0.88).toFixed(2)}/unit · 24h`,
-          `Bharati Micro Distributors · ₹${(targetPool.baselineUnitPrice * 0.9).toFixed(2)}/unit · 48h`,
-        ],
+        bestQuotePrice: bestUnit,
+        bestSupplierName: primarySupplier.name,
+        quotesSummary,
         updatedAt: serverTimestamp(),
       });
       await bw.commit();
     },
-    [pools, isPreviewMode, assertCloudPharmacyAuthorized]
+    [pools, suppliers, isPreviewMode, assertCloudPharmacyAuthorized]
   );
 
   const updatePharmacyProfile = useCallback(
@@ -1164,7 +1272,14 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
     const fresh = createInitialDemoState();
     setDemoState(fresh);
     setDemoRecoveryNotice(null);
-    saveDemoEnvelope(PHARMACY_DEMO_STORAGE_KEY, PHARMACY_DEMO_SCHEMA_VERSION, fresh);
+    saveDemoEnvelope(
+      PHARMACY_DEMO_STORAGE_KEY,
+      PHARMACY_DEMO_SCHEMA_VERSION,
+      fresh,
+      DEMO_ECOSYSTEM_ID
+    );
+    resetDemoAccountExtension();
+    resetDemoPharmacyOperatingHours('demo_pharmacy');
   }, []);
 
   return {

@@ -200,10 +200,10 @@ export const ClinicAuthPanel: React.FC<ClinicAuthPanelProps> = ({
   return (
     <div className="max-w-md mx-auto py-8 px-4 space-y-5 fm-enter">
       <div className="text-center space-y-2">
-        <div className="w-12 h-12 rounded-2xl mx-auto bg-[var(--fm-accent)]/12 border border-[var(--fm-accent)]/25 flex items-center justify-center">
-          <Stethoscope className="w-6 h-6 text-[var(--fm-accent)]" />
+        <div className="w-12 h-12 rounded-2xl mx-auto bg-[var(--fm-info-bg)] border border-[var(--fm-info-border)] flex items-center justify-center">
+          <Stethoscope className="w-6 h-6 text-[var(--fm-info-fg)]" />
         </div>
-        <h1 className="font-[Fraunces,Georgia,serif] text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--fm-text)]">
+        <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--fm-text)]">
           {hi ? 'क्लिनिक कार्यस्थान में प्रवेश' : 'Clinic Workspace'}
         </h1>
         <p className="text-sm text-[var(--fm-muted)]">
@@ -281,7 +281,7 @@ export const ClinicAuthPanel: React.FC<ClinicAuthPanelProps> = ({
         {displayedError && (
           <div
             role="alert"
-            className="rounded-xl border border-[var(--fm-danger)]/35 bg-[var(--fm-danger)]/10 p-3 space-y-1.5 text-sm text-[var(--fm-danger)]"
+            className="rounded-xl border border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] p-3 space-y-1.5 text-sm font-medium text-[var(--fm-danger-fg)]"
           >
             <div className="flex items-start gap-2.5">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -291,7 +291,7 @@ export const ClinicAuthPanel: React.FC<ClinicAuthPanelProps> = ({
               <button
                 type="button"
                 onClick={() => switchTab('link')}
-                className="ml-6 text-xs font-semibold text-[var(--fm-accent)] hover:underline cursor-pointer text-left"
+                className="ml-6 text-xs font-semibold underline cursor-pointer text-left"
               >
                 {hi
                   ? 'क्या आपका खाता केवल Google से बना है? ईमेल/पासवर्ड साइन-इन सेट करें →'
@@ -304,7 +304,7 @@ export const ClinicAuthPanel: React.FC<ClinicAuthPanelProps> = ({
         {successNotice && (
           <div
             role="status"
-            className="rounded-xl border border-[var(--fm-accent)]/35 bg-[var(--fm-accent)]/10 p-3 flex items-start gap-2.5 text-sm text-[var(--fm-accent)]"
+            className="rounded-xl border border-[var(--fm-success-border)] bg-[var(--fm-success-bg)] p-3 flex items-start gap-2.5 text-sm font-medium text-[var(--fm-success-fg)]"
           >
             <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{successNotice}</span>
@@ -520,7 +520,7 @@ export const ClinicAuthPanel: React.FC<ClinicAuthPanelProps> = ({
                 ? 'यदि आपका FairMeds खाता पहले से Google से बना है, तो कोई नया खाता न बनाएँ। उसी UID, क्लिनिक स्वामित्व और अनुमतियों को सुरक्षित रखते हुए ईमेल/पासवर्ड साइन-इन जोड़ने के लिए ये 2 चरण पूरे करें:'
                 : 'If your existing account was created with Google only, do not register a duplicate account. Link email/password login to the same Firebase user in 2 steps:'}
             </p>
-            <ol className="space-y-2 text-xs text-[var(--fm-text-soft)] list-decimal list-inside bg-[var(--fm-surface-2)]/60 border border-[var(--fm-border)] rounded-xl p-3.5">
+            <ol className="space-y-2 text-xs text-[var(--fm-text-soft)] list-decimal list-inside bg-[var(--fm-surface-alt)] border border-[var(--fm-border)] rounded-xl p-3.5">
               <li>
                 {hi
                   ? 'पहले अपने मौजूदा Google खाते से साइन इन करें।'
@@ -559,7 +559,7 @@ export const ClinicAuthPanel: React.FC<ClinicAuthPanelProps> = ({
             {googleError && (
               <div
                 role="alert"
-                className="rounded-xl border border-[var(--fm-danger)]/35 bg-[var(--fm-danger)]/10 p-3 flex items-start gap-2.5 text-xs text-[var(--fm-danger)]"
+                className="rounded-xl border border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] p-3 flex items-start gap-2.5 text-xs font-medium text-[var(--fm-danger-fg)]"
               >
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>{googleError}</span>
@@ -604,13 +604,13 @@ export const ClinicAuthPanel: React.FC<ClinicAuthPanelProps> = ({
             {googleError && (
               <div
                 role="alert"
-                className="rounded-xl border border-[var(--fm-danger)]/35 bg-[var(--fm-danger)]/10 p-3 flex items-start gap-2.5 text-xs text-[var(--fm-danger)]"
+                className="rounded-xl border border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] p-3 flex items-start gap-2.5 text-xs font-medium text-[var(--fm-danger-fg)]"
               >
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <div className="space-y-1">
                   <p>{googleError}</p>
                   {authSession.googleAuthError?.code === 'auth/unauthorized-domain' && (
-                    <p className="text-[var(--fm-muted)]">
+                    <p className="opacity-90">
                       {hi
                         ? 'आप ऊपर ईमेल और पासवर्ड से सीधे साइन इन कर सकते हैं।'
                         : 'You can still sign in with Email and Password above.'}
@@ -704,11 +704,11 @@ export const ClinicEmailVerificationGate: React.FC<ClinicEmailVerificationGatePr
   return (
     <div className="max-w-lg mx-auto py-12 px-4 fm-enter">
       <div className={`${CLINIC_CARD} p-6 sm:p-7 space-y-5`}>
-        <div className="w-12 h-12 rounded-2xl bg-[var(--fm-warn)]/15 border border-[var(--fm-warn)]/35 flex items-center justify-center">
-          <MailCheck className="w-6 h-6 text-[var(--fm-warn)]" />
+        <div className="w-12 h-12 rounded-2xl bg-[var(--fm-warn-bg)] border border-[var(--fm-warn-border)] flex items-center justify-center">
+          <MailCheck className="w-6 h-6 text-[var(--fm-warn-fg)]" />
         </div>
         <div className="space-y-1.5">
-          <h1 className="font-[Fraunces,Georgia,serif] text-2xl font-semibold text-[var(--fm-text)]">
+          <h1 className="font-display text-2xl font-semibold text-[var(--fm-text)]">
             {hi ? 'अपना ईमेल सत्यापित करें' : 'Verify your email address'}
           </h1>
           <p className="text-sm text-[var(--fm-muted)] leading-relaxed">
@@ -727,12 +727,12 @@ export const ClinicEmailVerificationGate: React.FC<ClinicEmailVerificationGatePr
         </div>
 
         {notice && (
-          <div className="rounded-xl border border-[var(--fm-accent)]/35 bg-[var(--fm-accent)]/10 p-3 text-sm text-[var(--fm-accent)]">
+          <div role="status" className="rounded-xl border border-[var(--fm-success-border)] bg-[var(--fm-success-bg)] p-3 text-sm font-medium text-[var(--fm-success-fg)]">
             {notice}
           </div>
         )}
         {(errorMsg || authSession.emailAuthError) && (
-          <div className="rounded-xl border border-[var(--fm-danger)]/35 bg-[var(--fm-danger)]/10 p-3 text-sm text-[var(--fm-danger)]">
+          <div role="alert" className="rounded-xl border border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] p-3 text-sm font-medium text-[var(--fm-danger-fg)]">
             {errorMsg ||
               (hi
                 ? authSession.emailAuthError?.userMessageHi

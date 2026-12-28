@@ -11,7 +11,6 @@ import {
   Download,
   FileUp,
   HelpCircle,
-  Languages,
   LogIn,
   LogOut,
   Plus,
@@ -38,8 +37,12 @@ import {
   type VerificationStatus,
 } from '../../types/account';
 import type { Language, PharmacyProfile } from '../../types/fairmeds';
-import { FontScaleControl } from '../FontScaleControl';
-import { ThemeSwitcher } from '../ThemeSwitcher';
+import {
+  AppearanceSettingsSection,
+  LanguageSettingsSection,
+  SettingCard,
+  SettingsTabBar,
+} from '../settings/SettingsPrimitives';
 
 interface AccountUtilitiesModalProps {
   open: boolean;
@@ -136,7 +139,7 @@ export const AccountUtilitiesModal: React.FC<AccountUtilitiesModalProps> = ({
   onSignOut,
 }) => {
   const [section, setSection] = useState<AccountModalSection>(initialSection);
-  const [settingsCat, setSettingsCat] = useState<SettingsCategory>('pharmacy');
+  const [settingsCat, setSettingsCat] = useState<SettingsCategory>('general');
   const [savedNotice, setSavedNotice] = useState('');
   const [confirmResetDemo, setConfirmResetDemo] = useState(false);
 
@@ -469,21 +472,29 @@ export const AccountUtilitiesModal: React.FC<AccountUtilitiesModalProps> = ({
     : ['Pharmacy', 'Licence', 'GST', 'Account', 'Review'];
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-2 sm:p-5">
-      <div className="bg-[#FFFCF6] border border-[#DDD5C7] rounded-xl shadow-xl w-full max-w-[980px] h-[90vh] max-h-[760px] flex flex-col overflow-hidden">
+    <div
+      className="fixed inset-0 z-50 bg-[var(--fm-overlay)] flex items-center justify-center p-2 sm:p-5"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        style={{ boxShadow: 'var(--fm-shadow-modal)' }}
+        className="bg-[var(--fm-surface-elevated)] border border-[var(--fm-border-strong)] rounded-2xl w-full max-w-[980px] h-[90vh] max-h-[760px] flex flex-col overflow-hidden fm-modal-in"
+      >
         {/* Top Modal Header */}
-        <div className="px-5 py-4 bg-[#F3EDE2] border-b border-[#DDD5C7] flex items-center justify-between gap-3 shrink-0">
+        <div className="px-5 py-4 bg-[var(--fm-sidebar-bg)] border-b border-[var(--fm-border)] flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
-            <h2 className="text-base sm:text-lg font-bold text-[#30342F] truncate">
+            <h2 className="text-base sm:text-lg font-bold text-[var(--fm-heading)] truncate">
               {navItems.find((i) => i.id === section)?.label}
             </h2>
-            <p className="text-xs text-[#5A6056] truncate">
+            <p className="text-xs text-[var(--fm-muted)] truncate">
               {pharmacy.name} · {ext.ownerName}
             </p>
           </div>
           <div className="flex items-center gap-3 shrink-0">
             {savedNotice && (
-              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#A7B5A0]/25 text-xs font-medium text-[#315B4B]">
+              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--fm-success-bg)] border border-[var(--fm-success-border)] text-xs font-medium text-[var(--fm-success-fg)]">
                 <Check className="w-3.5 h-3.5" />
                 {savedNotice}
               </span>
@@ -492,17 +503,17 @@ export const AccountUtilitiesModal: React.FC<AccountUtilitiesModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close modal"
-              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-md border border-[#CFC6B6] bg-[#FFFCF6] text-[#30342F] hover:bg-[#EAE3D7]"
+              className="fm-focus min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg border border-[var(--fm-border-strong)] bg-[var(--fm-surface-2)] text-[var(--fm-heading)] hover:bg-[var(--fm-hover)] cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Body: Left Category Bar + Calm Right Workspace */}
+        {/* Body: Left Category Bar + Content Pane */}
         <div className="flex-1 flex flex-col md:flex-row min-h-0">
           {/* Secondary Navigation */}
-          <nav className="md:w-[220px] shrink-0 bg-[#F3EDE2]/65 border-b md:border-b-0 md:border-r border-[#DDD5C7] p-2.5 flex md:flex-col gap-1 overflow-x-auto">
+          <nav className="md:w-[220px] shrink-0 bg-[var(--fm-sidebar-bg)] border-b md:border-b-0 md:border-r border-[var(--fm-border)] p-2.5 flex md:flex-col gap-1 overflow-x-auto">
             {navItems.map(({ id, label, icon: Icon }) => {
               const active = section === id;
               return (
@@ -510,10 +521,10 @@ export const AccountUtilitiesModal: React.FC<AccountUtilitiesModalProps> = ({
                   key={id}
                   type="button"
                   onClick={() => setSection(id)}
-                  className={`min-h-[40px] px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-2.5 whitespace-nowrap transition-colors ${
+                  className={`fm-focus min-h-[40px] px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-2.5 whitespace-nowrap transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#315B4B] text-[#FFFCF6]'
-                      : 'text-[#30342F] hover:bg-[#EAE3D7]'
+                      ? 'bg-[var(--fm-primary-bg)] text-[var(--fm-primary-fg)]'
+                      : 'text-[var(--fm-text)] hover:bg-[var(--fm-hover)]'
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
@@ -1732,270 +1743,71 @@ export const AccountUtilitiesModal: React.FC<AccountUtilitiesModalProps> = ({
               </div>
             )}
 
-            {/* ==================== E. SETTINGS (6 CLEAN CATEGORIES) ==================== */}
+            {/* ==================== E. SETTINGS (4 STANDARD SECTIONS) ==================== */}
             {section === 'settings' && (
               <div className="space-y-5 max-w-2xl">
-                <div className="flex flex-wrap gap-1.5 border-b border-[#EAE3D7] pb-3">
-                  {(
-                    [
-                      {
-                        id: 'pharmacy',
-                        label: isHi ? 'फार्मेसी जानकारी' : 'Pharmacy info',
-                      },
-                      {
-                        id: 'staff',
-                        label: isHi ? 'स्टाफ व अनुमति' : 'Staff & permissions',
-                      },
-                      {
-                        id: 'notifications',
-                        label: isHi ? 'सूचनाएँ' : 'Notifications',
-                      },
-                      {
-                        id: 'accessibility',
-                        label: isHi ? 'रूप व सहजता' : 'Appearance & accessibility',
-                      },
-                      {
-                        id: 'security',
-                        label: isHi ? 'सुरक्षा व डेटा' : 'Privacy & security',
-                      },
-                      {
-                        id: 'help',
-                        label: isHi ? 'सहायता' : 'Help & support',
-                      },
-                    ] as Array<{ id: SettingsCategory; label: string }>
-                  ).map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setSettingsCat(cat.id)}
-                      className={`px-3 py-1.5 rounded-md text-xs font-medium ${
-                        settingsCat === cat.id
-                          ? 'bg-[#315B4B] text-[#FFFCF6]'
-                          : 'bg-[#F3EDE2] text-[#30342F] hover:bg-[#EAE3D7]'
-                      }`}
-                    >
-                      {cat.label}
-                    </button>
-                  ))}
-                </div>
+                <SettingsTabBar active={settingsCat} onChange={setSettingsCat} lang={lang} />
 
-                {settingsCat === 'pharmacy' && (
-                  <div className="p-4 rounded-lg bg-[#F3EDE2]/60 border border-[#DDD5C7] space-y-3 text-xs">
-                    <p className="text-sm font-semibold text-[#30342F]">
-                      {pharmacy.name} · {pharmacy.city}
-                    </p>
-                    <p className="text-[#5A6056]">
-                      DL: <span className="font-mono">{pharmacy.drugLicenceNo}</span> · GSTIN:{' '}
-                      <span className="font-mono">{pharmacy.gstin}</span>
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setSection('profile')}
-                      className="min-h-[36px] px-4 bg-[#315B4B] text-[#FFFCF6] rounded-md font-medium"
-                    >
-                      {isHi ? 'प्रोफ़ाइल संपादित करें →' : 'Edit in Pharmacy Profile →'}
-                    </button>
-                  </div>
-                )}
-
-                {settingsCat === 'staff' && (
-                  <div className="p-4 rounded-lg bg-[#F3EDE2]/60 border border-[#DDD5C7] space-y-3 text-xs">
-                    <p className="text-sm font-semibold text-[#30342F]">
-                      {ext.staff.length}{' '}
-                      {isHi ? 'सदस्य जुड़े हुए हैं' : 'active/configured staff member(s)'}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setSection('staff')}
-                      className="min-h-[36px] px-4 bg-[#315B4B] text-[#FFFCF6] rounded-md font-medium"
-                    >
-                      {isHi ? 'स्टाफ व भूमिकाएँ खोलें →' : 'Manage Staff & Permissions →'}
-                    </button>
-                  </div>
-                )}
-
-                {settingsCat === 'notifications' && (
+                {settingsCat === 'general' && (
                   <div className="space-y-3 text-xs">
-                    {(
-                      [
-                        {
-                          key: 'stock',
-                          label: isHi
-                            ? 'स्टॉक व एक्सपायरी अलर्ट'
-                            : 'Stock & expiry alerts',
-                        },
-                        {
-                          key: 'inventory',
-                          label: isHi
-                            ? 'बिल व इन्वेंटरी जाँच'
-                            : 'Invoice & inventory verifications',
-                        },
-                        {
-                          key: 'suppliers',
-                          label: isHi
-                            ? 'सप्लायर और ग्रुप ऑर्डर अपडेट'
-                            : 'Supplier & group order updates',
-                        },
-                        {
-                          key: 'account',
-                          label: isHi
-                            ? 'खाता व लाइसेंस अनुस्मारक'
-                            : 'Account & licence reminders',
-                        },
-                      ] as const
-                    ).map((row) => (
-                      <label
-                        key={row.key}
-                        className="p-3.5 rounded-lg border border-[#DDD5C7] bg-[#FFFCF6] flex items-center justify-between cursor-pointer"
-                      >
-                        <span className="font-medium text-[#30342F]">{row.label}</span>
-                        <input
-                          type="checkbox"
-                          checked={ext.notifPrefs[row.key]}
-                          onChange={(e) => {
-                            onUpdateExt({
-                              notifPrefs: {
-                                ...ext.notifPrefs,
-                                [row.key]: e.target.checked,
-                              },
-                            });
-                            flashSaved(isHi ? 'सूचना प्राथमिकता सहेजी गई।' : 'Alert preference updated.');
-                          }}
-                          className="w-4 h-4 accent-[#315B4B]"
-                        />
-                      </label>
-                    ))}
-
-                    <div className="p-3.5 rounded-lg border border-[#DDD5C7] bg-[#FFFCF6] flex flex-wrap items-center justify-between gap-3">
-                      <span className="font-medium text-[#30342F]">
-                        {isHi ? 'एक्सपायरी अलर्ट समय सीमा (दिन)' : 'Near-expiry warning window (days)'}
-                      </span>
-                      <select
-                        value={pharmacy.expiryAlertDays}
-                        onChange={async (e) => {
-                          await onUpdatePharmacy({ expiryAlertDays: Number(e.target.value) });
-                          flashSaved(isHi ? 'अवधि सहेजी गई।' : 'Warning window updated.');
-                        }}
-                        className="min-h-[36px] px-3 bg-white border border-[#CFC6B6] rounded-md font-mono"
-                      >
-                        <option value={30}>30 days</option>
-                        <option value={60}>60 days</option>
-                        <option value={90}>90 days</option>
-                        <option value={120}>120 days</option>
-                      </select>
-                    </div>
-                  </div>
-                )}
-
-                {settingsCat === 'accessibility' && (
-                  <div className="space-y-3 text-xs">
-                    <div className="p-4 rounded-lg border border-[#DDD5C7] bg-[#FFFCF6] flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <p className="font-semibold text-[#30342F]">
-                          {isHi ? 'रंग थीम (Theme)' : 'Appearance Theme'}
+                    <SettingCard className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[var(--fm-heading)]">
+                          {pharmacy.name} · {pharmacy.city}
                         </p>
-                        <p className="text-[#5A6056]">
-                          {isHi
-                            ? 'लाइट, डार्क या डिवाइस सिस्टम के अनुसार चुनें'
-                            : 'Choose Light, Dark, or follow your device System setting'}
+                        <p className="text-[var(--fm-muted)] mt-0.5">
+                          DL: <span className="font-mono">{pharmacy.drugLicenceNo}</span> · GSTIN:{' '}
+                          <span className="font-mono">{pharmacy.gstin}</span>
                         </p>
                       </div>
-                      <ThemeSwitcher themeMode={themeMode} onChange={onChangeTheme} lang={lang} />
-                    </div>
-
-                    <div className="p-4 rounded-lg border border-[#DDD5C7] bg-[#FFFCF6] flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-2.5">
-                        <Languages className="w-4 h-4 text-[#315B4B]" />
-                        <div>
-                          <p className="font-semibold text-[#30342F]">
-                            {isHi ? 'ऐप की भाषा' : 'Interface Language'}
-                          </p>
-                          <p className="text-[#5A6056]">
-                            {isHi ? 'English और हिन्दी के बीच चुनें' : 'Switch workspace between English and Hindi'}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex gap-1.5">
+                      <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
-                          onClick={() => onChangeLang('en')}
-                          className={`min-h-[36px] px-3 rounded-md font-medium border ${
-                            lang === 'en'
-                              ? 'bg-[#315B4B] border-[#315B4B] text-[#FFFCF6]'
-                              : 'bg-[#F3EDE2] border-[#CFC6B6]'
-                          }`}
+                          onClick={() => setSection('profile')}
+                          className="fm-btn-primary min-h-[36px] px-3.5 rounded-lg font-medium cursor-pointer"
                         >
-                          English
+                          {isHi ? 'प्रोफ़ाइल संपादित करें' : 'Edit profile'}
                         </button>
                         <button
                           type="button"
-                          onClick={() => onChangeLang('hi')}
-                          className={`min-h-[36px] px-3 rounded-md font-medium border ${
-                            lang === 'hi'
-                              ? 'bg-[#315B4B] border-[#315B4B] text-[#FFFCF6]'
-                              : 'bg-[#F3EDE2] border-[#CFC6B6]'
-                          }`}
+                          onClick={() => setSection('registration')}
+                          className="fm-btn-secondary min-h-[36px] px-3.5 rounded-lg font-medium cursor-pointer"
                         >
-                          हिन्दी
+                          {isHi ? 'पंजीकरण' : 'Registration'}
                         </button>
                       </div>
-                    </div>
+                    </SettingCard>
 
-                    <div className="p-4 rounded-lg border border-[#DDD5C7] bg-[#FFFCF6] flex flex-wrap items-center justify-between gap-3">
+                    <SettingCard className="flex flex-wrap items-center justify-between gap-3">
                       <div>
-                        <p className="font-semibold text-[#30342F]">
-                          {isHi ? 'फ़ॉन्ट आकार' : 'Font Size'}
+                        <p className="text-sm font-semibold text-[var(--fm-heading)]">
+                          {isHi ? 'स्टाफ और अनुमतियाँ' : 'Staff & permissions'}
                         </p>
-                        <p className="text-[#5A6056]">
-                          {isHi
-                            ? 'सभी कार्यस्थानों, तालिकाओं, फ़ॉर्म और मित्र के लिए अक्षरों का आकार चुनें'
-                            : 'Adjust text scale across all workspaces, tables, forms, modals, and Mitra'}
+                        <p className="text-[var(--fm-muted)] mt-0.5">
+                          {ext.staff.length}{' '}
+                          {isHi ? 'सदस्य जुड़े हुए हैं' : 'active/configured staff member(s)'}
                         </p>
                       </div>
-                      <FontScaleControl
-                        fontScale={fontScale}
-                        onChange={(next) => {
-                          onChangeFontScale(next);
-                          onUpdateExt({
-                            fontScale: next,
-                            largeTextMode: next === 'larger',
-                          });
-                          flashSaved(isHi ? 'फ़ॉन्ट आकार सहेजा गया।' : 'Font size updated.');
-                        }}
-                        lang={lang}
-                      />
-                    </div>
+                      <button
+                        type="button"
+                        onClick={() => setSection('staff')}
+                        className="fm-btn-secondary min-h-[36px] px-3.5 rounded-lg font-medium cursor-pointer"
+                      >
+                        {isHi ? 'स्टाफ प्रबंधित करें' : 'Manage staff'}
+                      </button>
+                    </SettingCard>
 
-                    <label className="p-4 rounded-lg border border-[#DDD5C7] bg-[#FFFCF6] flex items-center justify-between cursor-pointer">
-                      <div>
-                        <p className="font-semibold text-[#30342F]">
-                          {isHi ? 'कम एनिमेशन (Reduce Motion)' : 'Reduce Motion'}
-                        </p>
-                        <p className="text-[#5A6056]">
-                          {isHi ? 'मित्र और स्क्रीन की हलचल शांत रखें' : 'Keep Mitra and transitions calm and still'}
-                        </p>
-                      </div>
-                      <input
-                        type="checkbox"
-                        checked={ext.reduceMotionMode}
-                        onChange={(e) => onUpdateExt({ reduceMotionMode: e.target.checked })}
-                        className="w-4 h-4 accent-[#315B4B]"
-                      />
-                    </label>
-                  </div>
-                )}
-
-                {settingsCat === 'security' && (
-                  <div className="space-y-3 text-xs">
-                    <div className="p-4 rounded-lg border border-[#DDD5C7] bg-[#FFFCF6] flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-2.5">
-                        <ShieldCheck className="w-4 h-4 text-[#315B4B]" />
-                        <div>
-                          <p className="font-semibold text-[#30342F]">
-                            {isHi ? 'स्टॉक डेटा डाउनलोड (CSV)' : 'Download Inventory Backup (CSV)'}
+                    <SettingCard className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <ShieldCheck className="w-4 h-4 text-[var(--fm-accent)] shrink-0" />
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-[var(--fm-heading)]">
+                            {isHi ? 'स्टॉक डेटा डाउनलोड (CSV)' : 'Download inventory backup (CSV)'}
                           </p>
-                          <p className="text-[#5A6056]">
-                            {isHi ? 'अपने सभी दवाइयों के स्टॉक की कॉपी सेव करें' : 'Export current medicine stock and reorder limits'}
+                          <p className="text-[var(--fm-muted)] mt-0.5">
+                            {isHi
+                              ? 'अपने सभी दवाइयों के स्टॉक की कॉपी सेव करें'
+                              : 'Export current medicine stock and reorder limits'}
                           </p>
                         </div>
                       </div>
@@ -2005,19 +1817,19 @@ export const AccountUtilitiesModal: React.FC<AccountUtilitiesModalProps> = ({
                           onExportCsv();
                           flashSaved(isHi ? 'CSV डाउनलोड शुरू हुआ।' : 'CSV exported.');
                         }}
-                        className="min-h-[36px] px-3.5 border border-[#CFC6B6] bg-[#F3EDE2] hover:bg-[#EAE3D7] rounded-md font-medium inline-flex items-center gap-1.5"
+                        className="fm-btn-secondary min-h-[36px] px-3.5 rounded-lg font-medium inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <Download className="w-3.5 h-3.5" />
                         <span>{isHi ? 'CSV डाउनलोड' : 'Export CSV'}</span>
                       </button>
-                    </div>
+                    </SettingCard>
 
-                    <div className="p-4 rounded-lg border border-[#DDD5C7] bg-[#FFFCF6] flex flex-wrap items-center justify-between gap-3">
+                    <SettingCard className="flex flex-wrap items-center justify-between gap-3">
                       <div>
-                        <p className="font-semibold text-[#30342F]">
-                          {isHi ? 'क्लाउड खाता सत्र' : 'Account Session'}
+                        <p className="text-sm font-semibold text-[var(--fm-heading)]">
+                          {isHi ? 'खाता सत्र' : 'Account session'}
                         </p>
-                        <p className="text-[#5A6056]">
+                        <p className="text-[var(--fm-muted)] mt-0.5">
                           {isCloud
                             ? isHi
                               ? 'Google खाते से साइन इन है'
@@ -2031,7 +1843,7 @@ export const AccountUtilitiesModal: React.FC<AccountUtilitiesModalProps> = ({
                         <button
                           type="button"
                           onClick={onSignOut}
-                          className="min-h-[36px] px-3.5 border border-[#CFC6B6] rounded-md font-medium text-[#854532] inline-flex items-center gap-1.5"
+                          className="fm-btn-secondary min-h-[36px] px-3.5 rounded-lg font-medium text-[var(--fm-danger-fg)] inline-flex items-center gap-1.5 cursor-pointer"
                         >
                           <LogOut className="w-3.5 h-3.5" />
                           <span>{txt.signOut}</span>
@@ -2040,29 +1852,148 @@ export const AccountUtilitiesModal: React.FC<AccountUtilitiesModalProps> = ({
                         <button
                           type="button"
                           onClick={onSignIn}
-                          className="min-h-[36px] px-3.5 bg-[#315B4B] text-[#FFFCF6] rounded-md font-medium inline-flex items-center gap-1.5"
+                          className="fm-btn-primary min-h-[36px] px-3.5 rounded-lg font-medium inline-flex items-center gap-1.5 cursor-pointer"
                         >
                           <LogIn className="w-3.5 h-3.5" />
                           <span>{txt.signInSync}</span>
                         </button>
                       )}
-                    </div>
+                    </SettingCard>
+
+                    <SettingCard className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold text-[var(--fm-heading)]">
+                          {isHi ? 'सहायता व त्वरित गाइड' : 'Help & support'}
+                        </p>
+                        <p className="text-[var(--fm-muted)] mt-0.5">
+                          {isHi ? 'काउंटर उपयोग निर्देश और डेमो रीसेट।' : 'Daily counter guides and demo reset controls.'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSection('help')}
+                        className="fm-btn-secondary min-h-[36px] px-3.5 rounded-lg font-medium cursor-pointer"
+                      >
+                        {isHi ? 'सहायता खोलें' : 'Open help'}
+                      </button>
+                    </SettingCard>
                   </div>
                 )}
 
-                {settingsCat === 'help' && (
-                  <div className="p-4 rounded-lg bg-[#F3EDE2]/60 border border-[#DDD5C7] space-y-3 text-xs">
-                    <p className="text-sm font-semibold text-[#30342F]">
-                      {isHi ? 'सहायता व त्वरित गाइड' : 'Counter Guides & Demo Controls'}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setSection('help')}
-                      className="min-h-[36px] px-4 bg-[#315B4B] text-[#FFFCF6] rounded-md font-medium"
-                    >
-                      {isHi ? 'पूर्ण सहायता पेज खोलें →' : 'Open Help & Support →'}
-                    </button>
+                {settingsCat === 'alerts' && (
+                  <div className="space-y-3 text-xs">
+                    {(
+                      [
+                        {
+                          key: 'stock',
+                          label: isHi ? 'स्टॉक व एक्सपायरी अलर्ट' : 'Stock & expiry alerts',
+                          desc: isHi
+                            ? 'नज़दीकी एक्सपायरी, कम स्टॉक और समाप्त स्टॉक अनुस्मारक।'
+                            : 'Near-expiry batches, low stock, and out-of-stock reminders.',
+                        },
+                        {
+                          key: 'inventory',
+                          label: isHi ? 'बिल व इन्वेंटरी जाँच' : 'Invoice & inventory verifications',
+                          desc: isHi
+                            ? 'लंबित खरीद बिल और इन्वेंटरी पुष्टि अलर्ट।'
+                            : 'Pending purchase invoices awaiting review.',
+                        },
+                        {
+                          key: 'suppliers',
+                          label: isHi ? 'सप्लायर और ग्रुप ऑर्डर अपडेट' : 'Supplier & group order updates',
+                          desc: isHi
+                            ? 'तैयार ग्रुप ऑर्डर कोटेशन और रास्ते में ऑर्डर।'
+                            : 'Group order quotes ready and active supplier deliveries.',
+                        },
+                        {
+                          key: 'account',
+                          label: isHi ? 'खाता व लाइसेंस अनुस्मारक' : 'Account & licence reminders',
+                          desc: isHi
+                            ? 'पंजीकरण, ड्रग लाइसेंस और GST स्थिति अपडेट।'
+                            : 'Registration, drug licence, and GST verification updates.',
+                        },
+                      ] as const
+                    ).map((row) => (
+                      <SettingCard key={row.key}>
+                        <label className="flex items-center justify-between gap-4 cursor-pointer">
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-[var(--fm-heading)]">
+                              {row.label}
+                            </p>
+                            <p className="text-[var(--fm-muted)] mt-0.5">{row.desc}</p>
+                          </div>
+                          <input
+                            type="checkbox"
+                            checked={ext.notifPrefs[row.key]}
+                            onChange={(e) => {
+                              onUpdateExt({
+                                notifPrefs: {
+                                  ...ext.notifPrefs,
+                                  [row.key]: e.target.checked,
+                                },
+                              });
+                              flashSaved(
+                                isHi ? 'सूचना प्राथमिकता सहेजी गई।' : 'Alert preference updated.'
+                              );
+                            }}
+                            className="w-4.5 h-4.5 shrink-0 cursor-pointer"
+                          />
+                        </label>
+                      </SettingCard>
+                    ))}
+
+                    <SettingCard className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold text-[var(--fm-heading)]">
+                          {isHi ? 'एक्सपायरी अलर्ट समय सीमा' : 'Near-expiry warning window'}
+                        </p>
+                        <p className="text-[var(--fm-muted)] mt-0.5">
+                          {isHi
+                            ? 'कितने दिन पहले से नज़दीकी एक्सपायरी अलर्ट दिखाएँ।'
+                            : 'How early batches should be flagged before expiry.'}
+                        </p>
+                      </div>
+                      <select
+                        value={pharmacy.expiryAlertDays}
+                        onChange={async (e) => {
+                          await onUpdatePharmacy({ expiryAlertDays: Number(e.target.value) });
+                          flashSaved(isHi ? 'अवधि सहेजी गई।' : 'Warning window updated.');
+                        }}
+                        className="min-h-[38px] px-3 border border-[var(--fm-border-strong)] bg-[var(--fm-input-bg)] rounded-lg font-mono text-xs"
+                      >
+                        <option value={30}>30 days</option>
+                        <option value={60}>60 days</option>
+                        <option value={90}>90 days</option>
+                        <option value={120}>120 days</option>
+                      </select>
+                    </SettingCard>
                   </div>
+                )}
+
+                {settingsCat === 'appearance' && (
+                  <AppearanceSettingsSection
+                    lang={lang}
+                    themeMode={themeMode}
+                    fontScale={fontScale}
+                    reduceMotion={ext.reduceMotionMode}
+                    onChangeTheme={onChangeTheme}
+                    onChangeFontScale={(next) => {
+                      onChangeFontScale(next);
+                      onUpdateExt({
+                        fontScale: next,
+                        largeTextMode: next === 'lg' || next === 'xl',
+                      });
+                      flashSaved(isHi ? 'फ़ॉन्ट आकार सहेजा गया।' : 'Text size updated.');
+                    }}
+                    onChangeReduceMotion={(next) => {
+                      onUpdateExt({ reduceMotionMode: next });
+                      flashSaved(isHi ? 'मोशन प्राथमिकता सहेजी गई।' : 'Motion preference updated.');
+                    }}
+                  />
+                )}
+
+                {settingsCat === 'language' && (
+                  <LanguageSettingsSection lang={lang} onChangeLang={onChangeLang} />
                 )}
               </div>
             )}
