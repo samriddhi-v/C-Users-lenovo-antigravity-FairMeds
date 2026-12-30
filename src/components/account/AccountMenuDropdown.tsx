@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Bell,
   Building2,
   ChevronDown,
@@ -23,6 +24,9 @@ interface AccountMenuDropdownProps {
   unreadCount: number;
   registrationStatus: 'draft' | 'submitted' | 'verified';
   tone?: 'light' | 'dark';
+  isPreviewMode?: boolean;
+  onExitPreview?: () => void;
+  onBackToWorkspaces?: () => void;
   onOpenSection: (section: AccountModalSection) => void;
   onSignIn: () => void;
   onSignOut: () => void;
@@ -36,6 +40,9 @@ export const AccountMenuDropdown: React.FC<AccountMenuDropdownProps> = ({
   unreadCount,
   registrationStatus,
   tone = 'light',
+  isPreviewMode = false,
+  onExitPreview,
+  onBackToWorkspaces,
   onOpenSection,
   onSignIn,
   onSignOut,
@@ -68,6 +75,13 @@ export const AccountMenuDropdown: React.FC<AccountMenuDropdownProps> = ({
     onOpenSection(sec);
   };
 
+  const initials = ownerName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() ?? '')
+    .join('');
+
   return (
     <div ref={rootRef} className="relative">
       <button
@@ -75,31 +89,45 @@ export const AccountMenuDropdown: React.FC<AccountMenuDropdownProps> = ({
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-haspopup="menu"
-        className={`min-h-[38px] px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-2 whitespace-nowrap transition-colors ${
+        aria-label={isHi ? 'खाता मेनू' : 'Account menu'}
+        className={`fm-focus min-h-[38px] pl-1.5 pr-2 py-1 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
           tone === 'dark'
-            ? 'bg-[#FFFCF6]/10 hover:bg-[#FFFCF6]/18 border-[#FFFCF6]/20 text-[#FFFCF6]'
-            : 'bg-[#F3EDE2] hover:bg-[#EAE3D7] border-[#CFC6B6] text-[#30342F]'
+            ? 'bg-white/8 hover:bg-[#A3E4E8]/16 border-[#A3E4E8]/22 text-[#F0F7F8]'
+            : 'bg-[var(--fm-surface-2)] hover:bg-[var(--fm-hover)] border-[var(--fm-border-strong)] text-[var(--fm-text)]'
         }`}
       >
-        <UserCircle2 className={`w-4 h-4 ${tone === 'dark' ? 'text-[#F5DFB0]' : 'text-[#315B4B]'}`} />
-        <span className="hidden md:inline max-w-[140px] truncate">{ownerName}</span>
-        <ChevronDown className={`w-3.5 h-3.5 ${tone === 'dark' ? 'text-[#DCE4D8]' : 'text-[#5A6056]'}`} />
+        <span
+          className={`w-6.5 h-6.5 rounded-md text-[11px] font-semibold flex items-center justify-center shrink-0 ${
+            tone === 'dark'
+              ? 'bg-[var(--fm-brass-bg)] text-[var(--fm-brass-fg)]'
+              : 'bg-[var(--fm-primary-bg)] text-[var(--fm-primary-fg)]'
+          }`}
+        >
+          {initials || <UserCircle2 className="w-4 h-4" />}
+        </span>
+        <span className="hidden md:inline max-w-[120px] truncate">{ownerName}</span>
+        <ChevronDown
+          className={`w-3.5 h-3.5 shrink-0 transition-transform ${open ? 'rotate-180' : ''} ${
+            tone === 'dark' ? 'text-[#A3E4E8]' : 'text-[var(--fm-muted)]'
+          }`}
+        />
       </button>
 
       {open && (
         <div
           role="menu"
-          className="absolute right-0 mt-2 w-64 bg-[#FFFCF6] border border-[#CFC6B6] rounded-lg shadow-lg overflow-hidden z-50"
+          style={{ boxShadow: 'var(--fm-shadow-popover)' }}
+          className="fixed sm:absolute right-3 left-3 sm:left-auto sm:right-0 top-[4.25rem] sm:top-auto sm:mt-2 sm:w-64 bg-[var(--fm-surface-elevated)] border border-[var(--fm-border-strong)] rounded-xl overflow-hidden z-50 fm-dropdown-in"
         >
-          <div className="px-4 py-3 bg-[#F3EDE2] border-b border-[#DDD5C7]">
-            <p className="text-xs font-semibold text-[#30342F] truncate">{pharmacyName}</p>
-            <div className="flex items-center justify-between mt-1">
-              <span className="text-[11px] text-[#5A6056] truncate">{ownerName}</span>
+          <div className="px-4 py-3 bg-[var(--fm-sidebar-bg)] border-b border-[var(--fm-border)]">
+            <p className="text-xs font-semibold text-[var(--fm-heading)] truncate">{pharmacyName}</p>
+            <div className="flex items-center justify-between gap-2 mt-1 text-[11px]">
+              <span className="text-[var(--fm-muted)] truncate">{ownerName}</span>
               <span
-                className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${
+                className={`font-medium whitespace-nowrap ${
                   registrationStatus === 'verified'
-                    ? 'bg-[#A7B5A0]/25 border-[#A7B5A0] text-[#315B4B]'
-                    : 'bg-[#D0B17B]/20 border-[#D0B17B] text-[#7A5B22]'
+                    ? 'text-[var(--fm-success-fg)]'
+                    : 'text-[var(--fm-warn-fg)]'
                 }`}
               >
                 {registrationStatus === 'verified'
@@ -108,19 +136,19 @@ export const AccountMenuDropdown: React.FC<AccountMenuDropdownProps> = ({
                     : 'Verified'
                   : isHi
                   ? 'सेटअप लंबित'
-                  : 'Setup Pending'}
+                  : 'Setup pending'}
               </span>
             </div>
           </div>
 
-          <div className="py-1.5 text-sm">
+          <div className="py-1.5">
             <button
               type="button"
               role="menuitem"
               onClick={() => handleSelect('registration')}
-              className="w-full px-4 py-2.5 text-left text-xs font-medium text-[#30342F] hover:bg-[#F3EDE2] flex items-center gap-2.5"
+              className="w-full px-4 py-2.5 text-left text-xs font-medium text-[var(--fm-text)] hover:bg-[var(--fm-hover)] flex items-center gap-2.5 cursor-pointer"
             >
-              <ClipboardCheck className="w-4 h-4 text-[#315B4B] shrink-0" />
+              <ClipboardCheck className="w-4 h-4 text-[var(--fm-accent)] shrink-0" />
               <span>{txt.menuRegistration}</span>
             </button>
 
@@ -128,9 +156,9 @@ export const AccountMenuDropdown: React.FC<AccountMenuDropdownProps> = ({
               type="button"
               role="menuitem"
               onClick={() => handleSelect('profile')}
-              className="w-full px-4 py-2.5 text-left text-xs font-medium text-[#30342F] hover:bg-[#F3EDE2] flex items-center gap-2.5"
+              className="w-full px-4 py-2.5 text-left text-xs font-medium text-[var(--fm-text)] hover:bg-[var(--fm-hover)] flex items-center gap-2.5 cursor-pointer"
             >
-              <Building2 className="w-4 h-4 text-[#315B4B] shrink-0" />
+              <Building2 className="w-4 h-4 text-[var(--fm-accent)] shrink-0" />
               <span>{txt.menuProfile}</span>
             </button>
 
@@ -138,9 +166,9 @@ export const AccountMenuDropdown: React.FC<AccountMenuDropdownProps> = ({
               type="button"
               role="menuitem"
               onClick={() => handleSelect('staff')}
-              className="w-full px-4 py-2.5 text-left text-xs font-medium text-[#30342F] hover:bg-[#F3EDE2] flex items-center gap-2.5"
+              className="w-full px-4 py-2.5 text-left text-xs font-medium text-[var(--fm-text)] hover:bg-[var(--fm-hover)] flex items-center gap-2.5 cursor-pointer"
             >
-              <Users className="w-4 h-4 text-[#315B4B] shrink-0" />
+              <Users className="w-4 h-4 text-[var(--fm-accent)] shrink-0" />
               <span>{txt.menuStaff}</span>
             </button>
 
@@ -148,14 +176,14 @@ export const AccountMenuDropdown: React.FC<AccountMenuDropdownProps> = ({
               type="button"
               role="menuitem"
               onClick={() => handleSelect('notifications')}
-              className="w-full px-4 py-2.5 text-left text-xs font-medium text-[#30342F] hover:bg-[#F3EDE2] flex items-center justify-between gap-2.5"
+              className="w-full px-4 py-2.5 text-left text-xs font-medium text-[var(--fm-text)] hover:bg-[var(--fm-hover)] flex items-center justify-between gap-2.5 cursor-pointer"
             >
               <span className="flex items-center gap-2.5">
-                <Bell className="w-4 h-4 text-[#315B4B] shrink-0" />
+                <Bell className="w-4 h-4 text-[var(--fm-accent)] shrink-0" />
                 <span>{txt.menuNotifications}</span>
               </span>
               {unreadCount > 0 && (
-                <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-[#B96F58]/15 text-[#854532]">
+                <span className="text-[11px] font-mono font-semibold text-[var(--fm-warn-fg)] tabular-nums">
                   {unreadCount}
                 </span>
               )}
@@ -165,9 +193,9 @@ export const AccountMenuDropdown: React.FC<AccountMenuDropdownProps> = ({
               type="button"
               role="menuitem"
               onClick={() => handleSelect('settings')}
-              className="w-full px-4 py-2.5 text-left text-xs font-medium text-[#30342F] hover:bg-[#F3EDE2] flex items-center gap-2.5"
+              className="w-full px-4 py-2.5 text-left text-xs font-medium text-[var(--fm-text)] hover:bg-[var(--fm-hover)] flex items-center gap-2.5 cursor-pointer"
             >
-              <Settings className="w-4 h-4 text-[#315B4B] shrink-0" />
+              <Settings className="w-4 h-4 text-[var(--fm-accent)] shrink-0" />
               <span>{txt.menuSettings}</span>
             </button>
 
@@ -175,14 +203,44 @@ export const AccountMenuDropdown: React.FC<AccountMenuDropdownProps> = ({
               type="button"
               role="menuitem"
               onClick={() => handleSelect('help')}
-              className="w-full px-4 py-2.5 text-left text-xs font-medium text-[#30342F] hover:bg-[#F3EDE2] flex items-center gap-2.5"
+              className="w-full px-4 py-2.5 text-left text-xs font-medium text-[var(--fm-text)] hover:bg-[var(--fm-hover)] flex items-center gap-2.5 cursor-pointer"
             >
-              <HelpCircle className="w-4 h-4 text-[#315B4B] shrink-0" />
+              <HelpCircle className="w-4 h-4 text-[var(--fm-accent)] shrink-0" />
               <span>{txt.menuHelp}</span>
             </button>
+
+            {onBackToWorkspaces && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  onBackToWorkspaces();
+                }}
+                className="lg:hidden w-full px-4 py-2.5 text-left text-xs font-medium text-[var(--fm-text)] hover:bg-[var(--fm-hover)] flex items-center gap-2.5 cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4 text-[var(--fm-muted)] shrink-0" />
+                <span>{isHi ? 'सभी कार्यस्थान' : 'Switch workspace'}</span>
+              </button>
+            )}
+
+            {isPreviewMode && onExitPreview && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  onExitPreview();
+                }}
+                className="sm:hidden w-full px-4 py-2.5 text-left text-xs font-medium text-[var(--fm-warn-fg)] hover:bg-[var(--fm-hover)] flex items-center gap-2.5 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4 shrink-0" />
+                <span>{isHi ? 'प्रीव्यू बंद करें' : 'Exit preview'}</span>
+              </button>
+            )}
           </div>
 
-          <div className="border-t border-[#EAE3D7] py-1.5">
+          <div className="border-t border-[var(--fm-border)] py-1.5">
             {isCloud ? (
               <button
                 type="button"
@@ -191,7 +249,7 @@ export const AccountMenuDropdown: React.FC<AccountMenuDropdownProps> = ({
                   setOpen(false);
                   onSignOut();
                 }}
-                className="w-full px-4 py-2.5 text-left text-xs font-medium text-[#854532] hover:bg-[#F3EDE2] flex items-center gap-2.5"
+                className="w-full px-4 py-2.5 text-left text-xs font-medium text-[var(--fm-danger-fg)] hover:bg-[var(--fm-danger-bg)] flex items-center gap-2.5 cursor-pointer"
               >
                 <LogOut className="w-4 h-4 shrink-0" />
                 <span>{txt.signOut}</span>
@@ -204,7 +262,7 @@ export const AccountMenuDropdown: React.FC<AccountMenuDropdownProps> = ({
                   setOpen(false);
                   onSignIn();
                 }}
-                className="w-full px-4 py-2.5 text-left text-xs font-medium text-[#315B4B] hover:bg-[#F3EDE2] flex items-center gap-2.5"
+                className="w-full px-4 py-2.5 text-left text-xs font-medium text-[var(--fm-accent)] hover:bg-[var(--fm-hover)] flex items-center gap-2.5 cursor-pointer"
               >
                 <LogIn className="w-4 h-4 shrink-0" />
                 <span>{txt.signInSync}</span>

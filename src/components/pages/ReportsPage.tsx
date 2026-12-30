@@ -5,10 +5,14 @@ import {
   StockHealthDonutChart,
   StockMovementBarChart,
 } from '../ApothecaryCharts';
-import { daysUntil } from '../../lib/demoStore';
 import { rankSuppliersDeterministically } from '../../lib/fairReachRanking';
 import { getText } from '../../lib/i18n';
+import {
+  classifyBatchExpiry,
+  summarizePharmacyInventory,
+} from '../../lib/pharmacyMetrics';
 import type {
+  DeliveryFeedbackRecord,
   InvoiceRecord,
   Language,
   MedicineBatch,
@@ -32,6 +36,7 @@ interface ReportsPageProps {
   rescueCases: RescueCase[];
   suppliers: SupplierProfile[];
   supplierOrders?: SupplierOrder[];
+  deliveryFeedback?: DeliveryFeedbackRecord[];
   pools: ProcurementPoolItem[];
   poolRequests: PoolRequest[];
 }
@@ -51,10 +56,12 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
   rescueCases,
   suppliers,
   supplierOrders = [],
+  deliveryFeedback = [],
   pools,
   poolRequests,
 }) => {
   const txt = getText(lang);
+  const hi = lang === 'hi';
   const todayIso = new Date().toISOString().slice(0, 10);
   const [preset, setPreset] = useState<DateRangePreset>('quarter');
   const [customStart, setCustomStart] = useState(() => {
@@ -81,24 +88,24 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
     return iso >= dateWindow.start && iso <= dateWindow.end;
   };
 
-  // 1. Stock Overview (Current physical shelf)
+  // 1 & 2. Stock Overview & Expiry Risk (Shared canonical metrics)
+  const invSummary = useMemo(
+    () => summarizePharmacyInventory(medicines, batches),
+    [medicines, batches]
+  );
   const totalUnits = medicines.reduce((acc, m) => acc + m.totalQty, 0);
   const mrpValue = medicines.reduce((acc, m) => acc + m.mrp * m.totalQty, 0);
   const purchaseCostValue = batches.reduce((acc, b) => acc + b.purchasePrice * b.quantity, 0);
-  const lowStockMeds = medicines.filter((m) => m.totalQty > 0 && m.totalQty <= m.reorderThreshold);
-  const outOfStockMeds = medicines.filter((m) => m.totalQty <= 0);
-  const healthyStockMeds = medicines.filter((m) => m.totalQty > m.reorderThreshold);
-
-  // 2. Expiry & Savings (Strictly Separated: At Risk vs Actually Saved)
-  const expiringBatches = useMemo(
-    () =>
-      batches
-        .filter((b) => b.quantity > 0 && b.status !== 'rescued' && daysUntil(b.expiryDate) <= 90)
-        .sort((a, b) => daysUntil(a.expiryDate) - daysUntil(b.expiryDate)),
-    [batches]
-  );
-  const expiring30Batches = expiringBatches.filter((b) => daysUntil(b.expiryDate) <= 30);
-  const valueAtRisk = expiringBatches.reduce((acc, b) => acc + b.purchasePrice * b.quantity, 0);
+  const {
+    lowStockMeds,
+    outOfStockMeds,
+    healthyMeds: healthyStockMeds,
+    expiredBatches,
+    expiring30Batches,
+    expiring31To90Batches,
+    atRiskBatches: expiringBatches,
+    valueAtRisk,
+  } = invSummary;
 
   const resolvedRescues = rescueCases.filter((r) => r.status === 'resolved');
   const expirySaved = resolvedRescues.reduce((acc, r) => acc + r.recoveredAmount, 0);
@@ -155,13 +162,13 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
     return acc + Math.max(0, pool.baselineUnitPrice - pool.bestQuotePrice) * req.quantity;
   }, 0);
 
-  // 5. Deterministic Bayesian Supplier Performance
+  // 5. Deterministic Bayesian Supplier Performance (strictly confirmed feedback only)
   const rankedSuppliers = useMemo(
-    () => rankSuppliersDeterministically(suppliers, supplierOrders),
-    [suppliers, supplierOrders]
+    () => rankSuppliersDeterministically(suppliers, supplierOrders, deliveryFeedback),
+    [suppliers, supplierOrders, deliveryFeedback]
   );
 
-  const lastUpdatedLabel = new Date().toLocaleTimeString(lang === 'hi' ? 'hi-IN' : 'en-IN', {
+  const lastUpdatedLabel = new Date().toLocaleTimeString(hi ? 'hi-IN' : 'en-IN', {
     hour: '2-digit',
     minute: '2-digit',
   });
@@ -190,30 +197,35 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
   return (
     <div className="space-y-6">
       {/* Header + Date Filter + Export */}
-      <div className="pb-4 border-b border-[#DDD5C7] flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+      <div className="pb-4 border-b border-[var(--fm-border)] flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-[#30342F]">{txt.repTitle}</h1>
-          <p className="text-sm text-[#5A6056] mt-1">
-            Business summary for {dateWindow.start} to {dateWindow.end} · Last updated {lastUpdatedLabel}
+          <h1 className="text-2xl font-semibold text-[var(--fm-heading)] font-display">
+            {txt.repTitle}
+          </h1>
+          <p className="text-sm text-[var(--fm-text-soft)] mt-1">
+            Business summary for <span className="font-mono">{dateWindow.start}</span> to{' '}
+            <span className="font-mono">{dateWindow.end}</span> · Last updated {lastUpdatedLabel}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[#EAE3D7] rounded-lg">
+          <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[var(--fm-surface-alt)] border border-[var(--fm-border)] rounded-lg">
             {(
               [
-                ['week', lang === 'hi' ? 'इस सप्ताह' : 'This Week'],
-                ['month', lang === 'hi' ? 'इस माह' : 'This Month'],
-                ['quarter', lang === 'hi' ? '3 माह' : 'Last 3 Months'],
-                ['custom', lang === 'hi' ? 'कस्टम' : 'Custom'],
+                ['week', hi ? 'इस सप्ताह' : 'This Week'],
+                ['month', hi ? 'इस माह' : 'This Month'],
+                ['quarter', hi ? '3 माह' : 'Last 3 Months'],
+                ['custom', hi ? 'कस्टम' : 'Custom'],
               ] as const
             ).map(([key, label]) => (
               <button
                 key={key}
                 type="button"
                 onClick={() => setPreset(key)}
-                className={`min-h-[36px] px-3 py-1 text-xs font-medium rounded-md whitespace-nowrap ${
-                  preset === key ? 'bg-[#FFFCF6] text-[#30342F] shadow-sm' : 'text-[#5A6056]'
+                className={`min-h-[36px] px-3 py-1 text-xs font-semibold rounded-md whitespace-nowrap transition-colors cursor-pointer ${
+                  preset === key
+                    ? 'bg-[var(--fm-surface)] text-[var(--fm-heading)] shadow-sm'
+                    : 'text-[var(--fm-muted)] hover:text-[var(--fm-heading)]'
                 }`}
               >
                 {label}
@@ -224,32 +236,32 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
           <button
             type="button"
             onClick={handleExportCsv}
-            className="min-h-[40px] px-4 py-2 bg-[#FFFCF6] border border-[#CFC6B6] hover:bg-[#EAE3D7] text-xs font-medium text-[#30342F] rounded-lg inline-flex items-center gap-2 whitespace-nowrap"
+            className="min-h-[40px] px-4 py-2 fm-btn-secondary text-xs font-semibold rounded-lg inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
           >
-            <Download className="w-4 h-4 text-[#315B4B]" />
+            <Download className="w-4 h-4 text-[var(--fm-accent)] shrink-0" />
             <span>Download CSV</span>
           </button>
         </div>
       </div>
 
       {preset === 'custom' && (
-        <div className="bg-[#FFFCF6] border border-[#DDD5C7] rounded-lg p-3.5 flex flex-wrap items-center gap-3 text-xs">
+        <div className="fm-card rounded-xl p-3.5 flex flex-wrap items-center gap-3 text-xs">
           <label className="flex items-center gap-2">
-            <span className="text-[#5A6056] font-medium">From:</span>
+            <span className="text-[var(--fm-text-soft)] font-semibold">From:</span>
             <input
               type="date"
               value={customStart}
               onChange={(e) => setCustomStart(e.target.value)}
-              className="px-2.5 py-1.5 bg-[#FFFCF6] border border-[#CFC6B6] rounded font-mono"
+              className="px-2.5 py-1.5 border border-[var(--fm-border-strong)] rounded-lg font-mono"
             />
           </label>
           <label className="flex items-center gap-2">
-            <span className="text-[#5A6056] font-medium">To:</span>
+            <span className="text-[var(--fm-text-soft)] font-semibold">To:</span>
             <input
               type="date"
               value={customEnd}
               onChange={(e) => setCustomEnd(e.target.value)}
-              className="px-2.5 py-1.5 bg-[#FFFCF6] border border-[#CFC6B6] rounded font-mono"
+              className="px-2.5 py-1.5 border border-[var(--fm-border-strong)] rounded-lg font-mono"
             />
           </label>
         </div>
@@ -257,51 +269,67 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
 
       {/* 1. STOCK OVERVIEW */}
       <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-[#244536]">1. Stock Overview</h2>
+        <h2 className="text-sm font-semibold text-[var(--fm-heading)]">1. Stock Overview</h2>
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
           <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <div className="fm-card rounded-2xl p-4">
-              <p className="text-xs font-medium text-[#5A6056]">Stock Value (Purchase Cost)</p>
-              <p className="text-2xl font-semibold text-[#244536] tabular-nums mt-1.5">
+            <div className="rounded-2xl p-4 border border-[var(--fm-info-border)] bg-[var(--fm-info-bg)]/45 shadow-[var(--fm-shadow)]">
+              <p className="text-xs font-semibold text-[var(--fm-info-fg)]">Stock Value (Purchase Cost)</p>
+              <p className="text-2xl font-semibold text-[var(--fm-heading)] tabular-nums mt-1.5">
                 ₹{Math.round(purchaseCostValue).toLocaleString('en-IN')}
               </p>
-              <p className="text-xs text-[#5A6056] font-mono mt-1">
+              <p className="text-xs text-[var(--fm-text-soft)] font-mono mt-1 tabular-nums">
                 Retail MRP value: ₹{Math.round(mrpValue).toLocaleString('en-IN')}
               </p>
             </div>
 
             <div className="fm-card rounded-2xl p-4">
-              <p className="text-xs font-medium text-[#5A6056]">Total Stock on Shelf</p>
-              <p className="text-2xl font-semibold text-[#244536] tabular-nums mt-1.5">
+              <p className="text-xs font-semibold text-[var(--fm-accent)]">Total Stock on Shelf</p>
+              <p className="text-2xl font-semibold text-[var(--fm-heading)] tabular-nums mt-1.5">
                 {totalUnits.toLocaleString('en-IN')} units
               </p>
-              <p className="text-xs text-[#5A6056] mt-1">
-                Across {medicines.length} medicines · {batches.filter((b) => b.quantity > 0).length} active batches
+              <p className="text-xs text-[var(--fm-muted)] mt-1 tabular-nums">
+                Across {medicines.length} medicines · {invSummary.activeBatchesCount} active batches
               </p>
             </div>
 
-            <div className="fm-card rounded-2xl p-4">
-              <p className="text-xs font-medium text-[#5A6056]">Low Stock Items</p>
-              <p className="text-2xl font-semibold text-[#854532] tabular-nums mt-1.5">
+            <div
+              className={`rounded-2xl p-4 border shadow-[var(--fm-shadow)] ${
+                lowStockMeds.length > 0
+                  ? 'bg-[var(--fm-warn-bg)]/70 border-[var(--fm-warn-border)]'
+                  : 'bg-[var(--fm-surface)] border-[var(--fm-border)]'
+              }`}
+            >
+              <p className={`text-xs font-semibold ${lowStockMeds.length > 0 ? 'text-[var(--fm-warn-fg)]' : 'text-[var(--fm-muted)]'}`}>
+                Low Stock Items
+              </p>
+              <p className={`text-2xl font-semibold tabular-nums mt-1.5 ${lowStockMeds.length > 0 ? 'text-[var(--fm-warn-fg)]' : 'text-[var(--fm-heading)]'}`}>
                 {lowStockMeds.length}
               </p>
-              <p className="text-xs text-[#5A6056] truncate mt-1">
+              <p className="text-xs text-[var(--fm-text-soft)] truncate mt-1">
                 {lowStockMeds.length > 0
                   ? lowStockMeds.map((m) => m.brandName).join(', ')
                   : 'None below reorder level'}
               </p>
             </div>
 
-            <div className="fm-card rounded-2xl p-4">
-              <p className="text-xs font-medium text-[#5A6056]">Out of Stock Items</p>
+            <div
+              className={`rounded-2xl p-4 border shadow-[var(--fm-shadow)] ${
+                outOfStockMeds.length > 0
+                  ? 'bg-[var(--fm-danger-bg)]/70 border-[var(--fm-danger-border)]'
+                  : 'bg-[var(--fm-surface)] border-[var(--fm-success-border)]'
+              }`}
+            >
+              <p className={`text-xs font-semibold ${outOfStockMeds.length > 0 ? 'text-[var(--fm-danger-fg)]' : 'text-[var(--fm-success-fg)]'}`}>
+                Out of Stock Items
+              </p>
               <p
                 className={`text-2xl font-semibold tabular-nums mt-1.5 ${
-                  outOfStockMeds.length > 0 ? 'text-[#9E2A2B]' : 'text-[#315B4B]'
+                  outOfStockMeds.length > 0 ? 'text-[var(--fm-danger-fg)]' : 'text-[var(--fm-success-fg)]'
                 }`}
               >
                 {outOfStockMeds.length}
               </p>
-              <p className="text-xs text-[#5A6056] truncate mt-1">
+              <p className="text-xs text-[var(--fm-text-soft)] truncate mt-1">
                 {outOfStockMeds.length > 0
                   ? outOfStockMeds.map((m) => m.brandName).join(', ')
                   : 'All tracked medicines available'}
@@ -310,7 +338,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
           </div>
 
           <div className="lg:col-span-4 fm-card rounded-2xl p-4 flex flex-col justify-between">
-            <p className="text-xs font-semibold text-[#244536] mb-2">Shelf Health Composition</p>
+            <p className="text-xs font-semibold text-[var(--fm-heading)] mb-2">Shelf Health Composition</p>
             <StockHealthDonutChart
               healthyCount={healthyStockMeds.length}
               lowCount={lowStockMeds.length}
@@ -322,59 +350,70 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
 
       {/* 2. EXPIRY RISK VS STOCK ACTUALLY SAVED */}
       <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-[#30342F]">
+        <h2 className="text-sm font-semibold text-[var(--fm-heading)]">
           2. Expiry Risk & Value Actually Saved
         </h2>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* Stock at Risk */}
-          <div className="bg-[#B96F58]/10 border border-[#B96F58] rounded-lg p-5 space-y-3">
-            <div className="flex items-start justify-between gap-2">
+          <div className="bg-[var(--fm-danger-bg)]/60 border border-[var(--fm-danger-border)] rounded-2xl p-5 space-y-3 shadow-[var(--fm-shadow)]">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
               <div>
-                <p className="text-xs font-semibold text-[#854532]">Stock Currently at Risk (≤ 90 days)</p>
-                <p className="text-2xl font-semibold text-[#854532] tabular-nums mt-1">
+                <p className="text-xs font-semibold text-[var(--fm-danger-fg)]">
+                  Stock Currently at Risk (≤ 90 days)
+                </p>
+                <p className="text-2xl font-semibold text-[var(--fm-danger-fg)] tabular-nums mt-1">
                   ₹{Math.round(valueAtRisk).toLocaleString('en-IN')}
                 </p>
               </div>
-              <span className="text-xs font-mono text-[#854532]">
-                {expiringBatches.length} batches ({expiring30Batches.length} ≤ 30d)
+              <span className="text-xs font-mono text-[var(--fm-danger-fg)] sm:text-right tabular-nums">
+                {expiringBatches.length} active at risk
+                {expiredBatches.length > 0 ? ` · ${expiredBatches.length} expired` : ''} ·{' '}
+                {expiring30Batches.length} ≤30d · {expiring31To90Batches.length} 31–90d
               </span>
             </div>
 
-            <div className="divide-y divide-[#B96F58]/30 text-xs">
-              {expiringBatches.slice(0, 4).map((b) => (
-                <div key={b.id} className="py-2 flex items-center justify-between gap-2">
-                  <span className="text-[#30342F] font-medium">
-                    {b.brandName} · Batch {b.batchNumber}
-                  </span>
-                  <span className="font-mono text-[#854532]">
-                    {b.quantity} qty · ₹{Math.round(b.purchasePrice * b.quantity)} · {daysUntil(b.expiryDate)}d
-                  </span>
-                </div>
-              ))}
+            <div className="divide-y divide-[var(--fm-danger-border)]/50 text-xs">
+              {expiringBatches.slice(0, 4).map((b) => {
+                const cls = classifyBatchExpiry(b);
+                return (
+                  <div key={b.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[var(--fm-heading)] font-semibold">
+                      {b.brandName} · Batch {b.batchNumber}
+                    </span>
+                    <span
+                      className={`font-mono tabular-nums font-semibold ${
+                        cls.bucket === 'expired' ? 'text-[var(--fm-danger-fg)]' : 'text-[var(--fm-warn-fg)]'
+                      }`}
+                    >
+                      {b.quantity} qty · ₹{Math.round(b.purchasePrice * b.quantity)} ·{' '}
+                      {cls.bucket === 'expired'
+                        ? `Expired (${Math.abs(cls.daysLeft)}d ago)`
+                        : `${cls.daysLeft}d`}
+                    </span>
+                  </div>
+                );
+              })}
               {expiringBatches.length === 0 && (
-                <p className="py-2 text-[#5A6056]">No active batches within 90-day expiry window.</p>
+                <p className="py-2 text-[var(--fm-text-soft)]">No active batches within 90-day expiry window.</p>
               )}
             </div>
           </div>
 
           {/* Stock Actually Saved */}
           <div
-            className="border border-[#A7B5A0] rounded-2xl p-5 space-y-3 shadow-[0_6px_22px_-12px_rgba(36,69,54,0.18)]"
-            style={{
-              background:
-                'linear-gradient(150deg, rgba(167,181,160,0.28) 0%, rgba(208,177,123,0.18) 100%)',
-            }}
+            className="border border-[var(--fm-success-border)] rounded-2xl p-5 space-y-3 shadow-[var(--fm-shadow)]"
+            style={{ background: 'var(--fm-gradient-card-tinted)' }}
           >
-            <div className="flex items-start justify-between gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
               <div>
-                <p className="text-xs font-semibold text-[#244536]">
+                <p className="text-xs font-semibold text-[var(--fm-success-fg)]">
                   Money & Stock Actually Saved (Resolved Rescues)
                 </p>
-                <p className="text-2xl font-semibold text-[#244536] tabular-nums mt-1">
+                <p className="text-2xl font-semibold text-[var(--fm-heading)] tabular-nums mt-1">
                   ₹{Math.round(expirySaved).toLocaleString('en-IN')}
                 </p>
               </div>
-              <span className="text-xs font-mono text-[#315B4B]">
+              <span className="text-xs font-mono text-[var(--fm-success-fg)] tabular-nums">
                 {unitsSaved} units rescued · {resolvedRescues.length} case(s)
               </span>
             </div>
@@ -385,20 +424,20 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
               savedTotal={expirySaved}
             />
 
-            <div className="divide-y divide-[#A7B5A0]/45 text-xs">
+            <div className="divide-y divide-[var(--fm-border-soft)] text-xs">
               {resolvedRescues.slice(0, 4).map((rc) => (
-                <div key={rc.id} className="py-2 flex items-center justify-between gap-2">
-                  <span className="text-[#30342F] font-medium">
+                <div key={rc.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[var(--fm-heading)] font-semibold">
                     {rc.brandName} ({rc.actionType.replace(/_/g, ' ')})
                   </span>
-                  <span className="font-mono text-[#315B4B] font-semibold">
+                  <span className="font-mono text-[var(--fm-success-fg)] font-semibold tabular-nums">
                     +₹{rc.recoveredAmount.toLocaleString('en-IN')} ({rc.quantity} qty)
                   </span>
                 </div>
               ))}
               {resolvedRescues.length === 0 && (
-                <p className="py-2 text-[#5A6056]">
-                  No completed rescues recorded yet. Log supplier credit returns under Stock Management.
+                <p className="py-2 text-[var(--fm-muted)]">
+                  No completed rescues recorded yet. Record rescues in Stock Management → Rescue.
                 </p>
               )}
             </div>
@@ -409,9 +448,9 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
       {/* 3. STOCK MOVEMENT & 4. PURCHASE ANALYSIS */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <section className="fm-card rounded-2xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-[#244536]">3. Stock Movement</h2>
-            <span className="text-xs text-[#5A6056] font-mono">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-[var(--fm-heading)]">3. Stock Movement</h2>
+            <span className="text-xs text-[var(--fm-muted)] font-mono tabular-nums">
               {filteredLogs.length} log entries
             </span>
           </div>
@@ -422,15 +461,15 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
             adjustments={movementSummary.adjustments}
           />
 
-          <div className="divide-y divide-[#EAE3D7] text-xs">
+          <div className="divide-y divide-[var(--fm-border-soft)] text-xs">
             {filteredLogs.slice(0, 5).map((l) => (
               <div key={l.id} className="py-2 flex items-center justify-between gap-2">
-                <span className="text-[#30342F] truncate">
-                  {l.brandName} · {l.actionType}
+                <span className="text-[var(--fm-text)] truncate">
+                  {l.brandName} · <span className="text-[var(--fm-muted)] uppercase">{l.actionType}</span>
                 </span>
                 <span
-                  className={`font-mono font-semibold ${
-                    l.deltaQty >= 0 ? 'text-[#315B4B]' : 'text-[#854532]'
+                  className={`font-mono font-semibold tabular-nums shrink-0 ${
+                    l.deltaQty >= 0 ? 'text-[var(--fm-success-fg)]' : 'text-[var(--fm-danger-fg)]'
                   }`}
                 >
                   {l.deltaQty >= 0 ? `+${l.deltaQty}` : l.deltaQty} units
@@ -438,33 +477,35 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
               </div>
             ))}
             {filteredLogs.length === 0 && (
-              <p className="py-3 text-[#5A6056]">No stock movements recorded in this date window.</p>
+              <p className="py-3 text-[var(--fm-muted)]">No stock movements recorded in this date window.</p>
             )}
           </div>
         </section>
 
         <section className="fm-card rounded-2xl p-5 space-y-4">
-          <h2 className="text-base font-semibold text-[#244536]">4. Purchase Analysis</h2>
+          <h2 className="text-base font-semibold text-[var(--fm-heading)]">4. Purchase Analysis</h2>
 
           <div className="grid grid-cols-2 gap-3 text-xs">
-            <div className="bg-[#F3EDE2] border border-[#DDD5C7] rounded-xl p-3">
-              <p className="text-[#5A6056]">Purchases in Period</p>
-              <p className="text-xl font-semibold text-[#244536] tabular-nums mt-1">
+            <div className="bg-[var(--fm-surface-2)] border border-[var(--fm-border)] rounded-xl p-3.5">
+              <p className="text-[var(--fm-muted)] font-medium">Purchases in Period</p>
+              <p className="text-xl font-semibold text-[var(--fm-heading)] tabular-nums mt-1">
                 ₹{Math.round(totalPurchases).toLocaleString('en-IN')}
               </p>
-              <p className="text-[#5A6056] mt-0.5">{filteredInvoices.length} invoice(s)</p>
+              <p className="text-[var(--fm-muted)] mt-0.5 tabular-nums">
+                {filteredInvoices.length} invoice(s)
+              </p>
             </div>
-            <div className="bg-[#A7B5A0]/22 border border-[#A7B5A0] rounded-xl p-3">
-              <p className="text-[#315B4B] font-medium">Group Order Savings</p>
-              <p className="text-xl font-semibold text-[#244536] tabular-nums mt-1">
+            <div className="bg-[var(--fm-success-bg)]/80 border border-[var(--fm-success-border)] rounded-xl p-3.5">
+              <p className="text-[var(--fm-success-fg)] font-semibold">Group Order Savings</p>
+              <p className="text-xl font-semibold text-[var(--fm-heading)] tabular-nums mt-1">
                 ₹{Math.round(groupSavings).toLocaleString('en-IN')}
               </p>
-              <p className="text-[#315B4B] mt-0.5">Pooled quote advantage</p>
+              <p className="text-[var(--fm-success-fg)] mt-0.5">Pooled quote advantage</p>
             </div>
           </div>
 
           <div className="space-y-2.5 text-xs">
-            <p className="font-semibold text-[#30342F]">Supplier-Wise Purchase Spend</p>
+            <p className="font-semibold text-[var(--fm-heading)]">Supplier-Wise Purchase Spend</p>
             <div className="space-y-2.5">
               {supplierSpendList.map((row) => {
                 const maxSpend = Math.max(supplierSpendList[0]?.spend || 1, 1);
@@ -472,19 +513,19 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                 return (
                   <div key={row.name} className="space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[#30342F] font-medium truncate">
+                      <span className="text-[var(--fm-text)] font-medium truncate">
                         {row.name} ({row.count} invoice{row.count > 1 ? 's' : ''})
                       </span>
-                      <span className="font-mono font-semibold text-[#244536] shrink-0">
+                      <span className="font-mono font-semibold text-[var(--fm-heading)] tabular-nums shrink-0">
                         ₹{Math.round(row.spend).toLocaleString('en-IN')}
                       </span>
                     </div>
-                    <div className="h-2 rounded-full bg-[#EAE3D7] overflow-hidden">
+                    <div className="h-2 rounded-full bg-[var(--fm-chart-track)] overflow-hidden">
                       <div
                         className="h-full rounded-full"
                         style={{
                           width: `${pct}%`,
-                          background: 'linear-gradient(90deg, #315B4B 0%, #7C967A 100%)',
+                          background: 'var(--fm-gradient-progress)',
                         }}
                       />
                     </div>
@@ -492,7 +533,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                 );
               })}
               {supplierSpendList.length === 0 && (
-                <p className="py-2 text-[#5A6056]">No invoices recorded in selected date window.</p>
+                <p className="py-2 text-[var(--fm-muted)]">No invoices recorded in selected date window.</p>
               )}
             </div>
           </div>
@@ -502,56 +543,138 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
       {/* 5. SUPPLIER PERFORMANCE (BAYESIAN SMOOTHED + SAMPLE SIZE) */}
       <section className="fm-card rounded-2xl p-5 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <h2 className="text-base font-semibold text-[#244536]">
+          <h2 className="text-base font-semibold text-[var(--fm-heading)]">
             5. Supplier Delivery Performance (FairReach Evidence)
           </h2>
-          <span className="text-xs text-[#5A6056]">
+          <span className="text-xs text-[var(--fm-muted)]">
             Rates use Bayesian smoothing alongside confirmed order count
           </span>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto border border-[var(--fm-border)] rounded-xl">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-[#DDD5C7] bg-[#EAE3D7] text-[#5A6056]">
-                <th className="py-2.5 px-3">Supplier</th>
-                <th className="py-2.5 px-3">Verification</th>
-                <th className="py-2.5 px-3 text-right">Confirmed Orders</th>
-                <th className="py-2.5 px-3 text-right">Smoothed On-Time</th>
-                <th className="py-2.5 px-3 text-right">Smoothed Correct</th>
-                <th className="py-2.5 px-3 text-right">Disputed</th>
+              <tr className="border-b border-[var(--fm-border)] bg-[var(--fm-surface-alt)] text-[var(--fm-text-soft)]">
+                <th className="py-2.5 px-3 font-semibold">Supplier</th>
+                <th className="py-2.5 px-3 font-semibold">Verification & Grade</th>
+                <th className="py-2.5 px-3 font-semibold text-right">Confirmed Orders</th>
+                <th className="py-2.5 px-3 font-semibold text-right">Smoothed On-Time</th>
+                <th className="py-2.5 px-3 font-semibold text-right">Smoothed Correct</th>
+                <th className="py-2.5 px-3 font-semibold text-right">Faults / Disputed</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#EAE3D7]">
+            <tbody className="divide-y divide-[var(--fm-border-soft)]">
               {rankedSuppliers.map((r) => (
                 <tr key={r.supplier.id}>
-                  <td className="py-2.5 px-3 font-medium text-[#30342F]">
+                  <td className="py-2.5 px-3 font-semibold text-[var(--fm-heading)]">
                     {r.supplier.name}
                     {r.hasLimitedEvidence && (
-                      <span className="ml-1.5 text-[#854532] font-normal">(New)</span>
+                      <span className="ml-1.5 text-[var(--fm-accent)] font-medium">(New)</span>
                     )}
+                    <div className="font-mono text-[0.6875rem] font-normal text-[var(--fm-muted)]">
+                      Score {r.deterministicScore.toFixed(1)} · Grade {r.grade}
+                    </div>
                   </td>
-                  <td className="py-2.5 px-3 text-[#5A6056]">
-                    DL: {r.supplier.drugLicenceStatus} · GST: {r.supplier.gstStatus}
+                  <td className="py-2.5 px-3 text-[var(--fm-text-soft)]">
+                    <span
+                      className={`inline-block font-semibold ${
+                        r.verificationTone === 'success'
+                          ? 'text-[var(--fm-success-fg)]'
+                          : r.verificationTone === 'warn'
+                          ? 'text-[var(--fm-warn-fg)]'
+                          : 'text-[var(--fm-danger-fg)]'
+                      }`}
+                    >
+                      {r.verificationStatus}
+                    </span>
+                    <div className="text-[0.6875rem] text-[var(--fm-muted)]">
+                      DL: {r.supplier.drugLicenceStatus} · GST: {r.supplier.gstStatus}
+                    </div>
                   </td>
-                  <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--fm-text)]">
                     {r.confirmedOrdersCount} orders
                   </td>
-                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#315B4B] font-medium">
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--fm-success-fg)] font-semibold">
                     {r.smoothedOnTimeRate}%{' '}
-                    <span className="text-[#5A6056] font-normal">({r.rawOnTimePercent}%)</span>
+                    <span className="text-[var(--fm-muted)] font-normal">({r.rawOnTimePercent}%)</span>
                   </td>
-                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#315B4B] font-medium">
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--fm-info-fg)] font-semibold">
                     {r.smoothedCorrectRate}%{' '}
-                    <span className="text-[#5A6056] font-normal">({r.rawCorrectPercent}%)</span>
+                    <span className="text-[var(--fm-muted)] font-normal">({r.rawCorrectPercent}%)</span>
                   </td>
-                  <td className="py-2.5 px-3 text-right font-mono tabular-nums">
-                    {r.disputedOrdersCount}
+                  <td
+                    className={`py-2.5 px-3 text-right font-mono tabular-nums font-semibold ${
+                      r.faultBreakdown.faultyOrdersCount > 0
+                        ? 'text-[var(--fm-danger-fg)]'
+                        : 'text-[var(--fm-muted)]'
+                    }`}
+                  >
+                    {r.faultBreakdown.faultyOrdersCount} / {r.disputedOrdersCount}
+                    {r.pendingFeedbackCount > 0 && (
+                      <span className="block text-[0.65rem] font-normal text-[var(--fm-warn-fg)]">
+                        {r.pendingFeedbackCount} pending
+                      </span>
+                    )}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+        </div>
+
+        {/* Mobile Supplier Performance Cards (Zero horizontal scroll at 360px) */}
+        <div className="md:hidden space-y-2.5">
+          {rankedSuppliers.map((r) => (
+            <div
+              key={r.supplier.id}
+              className="rounded-xl border border-[var(--fm-border)] bg-[var(--fm-surface-2)] p-3.5 text-xs space-y-1.5"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <p className="font-semibold text-[var(--fm-heading)]">
+                  {r.supplier.name}
+                  {r.hasLimitedEvidence && (
+                    <span className="ml-1.5 text-[var(--fm-accent)] font-medium">(New)</span>
+                  )}
+                </p>
+                <span className="font-mono tabular-nums text-[var(--fm-heading)] font-semibold shrink-0">
+                  Grade {r.grade} · {r.deterministicScore.toFixed(1)}
+                </span>
+              </div>
+              <p
+                className={`font-semibold ${
+                  r.verificationTone === 'success'
+                    ? 'text-[var(--fm-success-fg)]'
+                    : r.verificationTone === 'warn'
+                    ? 'text-[var(--fm-warn-fg)]'
+                    : 'text-[var(--fm-danger-fg)]'
+                }`}
+              >
+                {r.verificationStatus}
+              </p>
+              <p className="text-[var(--fm-text-soft)]">
+                DL: {r.supplier.drugLicenceStatus} · GST: {r.supplier.gstStatus} · {r.confirmedOrdersCount} orders
+              </p>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono tabular-nums pt-0.5">
+                <span className="text-[var(--fm-success-fg)] font-semibold">
+                  On-Time: {r.smoothedOnTimeRate}% ({r.rawOnTimePercent}%)
+                </span>
+                <span className="text-[var(--fm-info-fg)] font-semibold">
+                  Correct: {r.smoothedCorrectRate}% ({r.rawCorrectPercent}%)
+                </span>
+                <span
+                  className={
+                    r.faultBreakdown.faultyOrdersCount > 0
+                      ? 'text-[var(--fm-danger-fg)] font-semibold'
+                      : 'text-[var(--fm-muted)]'
+                  }
+                >
+                  Confirmed faults: {r.faultBreakdown.faultyOrdersCount} · Disputed: {r.disputedOrdersCount}
+                  {r.pendingFeedbackCount > 0 ? ` · ${r.pendingFeedbackCount} pending` : ''}
+                </span>
+              </div>
+            </div>
+          ))}
         </div>
       </section>
     </div>

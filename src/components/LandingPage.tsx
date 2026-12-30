@@ -1,32 +1,39 @@
 import React from 'react';
 import { ArrowRight, Check, Languages, Mail, ShieldCheck } from 'lucide-react';
+import type { ThemeMode } from '../types/account';
 import type { Language } from '../types/fairmeds';
 import {
-  ApothecaryMortarDivider,
   FairMedsLogoMark,
   FeatureMotifGraphic,
   LandingHeroIllustration,
 } from './BotanicalGraphics';
 import { MitraCharacter } from './MitraCharacter';
+import { ThemeSwitcher } from './ThemeSwitcher';
 
 interface LandingPageProps {
   lang: Language;
   isCloud: boolean;
+  themeMode?: ThemeMode;
   reduceMotion?: boolean;
   onChangeLang: (next: Language) => void;
+  onChangeTheme?: (next: ThemeMode) => void;
   onEnterWorkspace: () => void;
   onOpenRegistration: () => void;
   onLogin: () => void;
+  onBackToWorkspaces?: () => void;
 }
 
 export const LandingPage: React.FC<LandingPageProps> = ({
   lang,
   isCloud,
+  themeMode,
   reduceMotion = false,
   onChangeLang,
+  onChangeTheme,
   onEnterWorkspace,
   onOpenRegistration,
   onLogin,
+  onBackToWorkspaces,
 }) => {
   const isHi = lang === 'hi';
 
@@ -133,6 +140,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
   return (
     <div
+      lang={isHi ? 'hi' : 'en'}
       className={`min-h-screen bg-[#F3EDE2] text-[#30342F] flex flex-col ${
         reduceMotion ? 'motion-reduce' : ''
       }`}
@@ -145,7 +153,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             className="flex items-center gap-2.5 shrink-0 whitespace-nowrap"
           >
             <FairMedsLogoMark className="w-8 h-8" />
-            <span className="text-xl font-bold tracking-tight text-[#244536] font-display">
+            <span className="fm-wordmark-sm text-[1.25rem] text-[#244536]">
               FairMeds
             </span>
           </a>
@@ -178,6 +186,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
+            {onBackToWorkspaces && (
+              <button
+                type="button"
+                onClick={onBackToWorkspaces}
+                className="min-h-[40px] px-3 py-1.5 rounded-md text-xs font-medium text-[var(--fm-accent)] hover:bg-[var(--fm-hover)] whitespace-nowrap transition-colors"
+              >
+                {isHi ? 'कार्यस्थान' : 'Workspaces'}
+              </button>
+            )}
+            {themeMode && onChangeTheme && (
+              <ThemeSwitcher themeMode={themeMode} onChange={onChangeTheme} lang={lang} compact />
+            )}
             <button
               type="button"
               onClick={() => onChangeLang(isHi ? 'en' : 'hi')}
@@ -210,7 +230,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               onClick={onEnterWorkspace}
               className="min-h-[40px] px-4 py-2 rounded-md text-xs font-semibold text-[#FFFCF6] inline-flex items-center gap-1.5 whitespace-nowrap transition-transform active:scale-[0.98]"
               style={{
-                background: 'linear-gradient(135deg, #244536 0%, #315B4B 100%)',
+                background: 'var(--fm-gradient-brand)',
               }}
             >
               <span>{isHi ? 'कार्यक्षेत्र खोलें' : 'Enter Workspace'}</span>
@@ -223,37 +243,21 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* Editorial Hero Section */}
       <section
         id="top"
-        className="relative overflow-hidden border-b border-[#DDD5C7]"
+        className="border-b border-[#DDD5C7]"
         style={{
           background:
-            'linear-gradient(175deg, #FFFCF6 0%, #F5EFE4 55%, #EBE3D5 100%)',
+            'linear-gradient(180deg, var(--fm-surface) 0%, var(--fm-bg) 62%, var(--fm-surface-alt) 100%)',
         }}
       >
-        {/* Subtle organic wave backdrop */}
-        <svg
-          viewBox="0 0 1440 420"
-          fill="none"
-          className="absolute inset-x-0 bottom-0 w-full h-auto pointer-events-none opacity-55"
-          aria-hidden="true"
-        >
-          <path
-            d="M0 290 C280 210, 520 350, 840 270 C1120 200, 1280 260, 1440 210 V420 H0 Z"
-            fill="#EAE3D7"
-          />
-        </svg>
-
-        <div className="relative max-w-[1220px] mx-auto px-4 sm:px-6 py-12 sm:py-16 lg:py-20 grid lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+        <div className="max-w-[1220px] mx-auto px-4 sm:px-6 py-12 sm:py-16 lg:py-20 grid lg:grid-cols-12 gap-10 items-center">
           <div className="lg:col-span-6 space-y-6 fm-enter">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#A7B5A0]/22 border border-[#A7B5A0]/55 text-xs font-semibold tracking-wide text-[#244536]">
-              <span className="w-2 h-2 rounded-full bg-[#315B4B]" aria-hidden="true" />
-              <span>
-                {isHi
-                  ? 'स्वतंत्र भारतीय फार्मेसियों के लिए निर्मित'
-                  : 'Built for Independent Pharmacies Across India'}
-              </span>
-            </div>
+            <p className="text-xs font-semibold tracking-wide text-[#315B4B]">
+              {isHi
+                ? 'स्वतंत्र भारतीय फार्मेसियों के लिए निर्मित'
+                : 'Built for Independent Pharmacies Across India'}
+            </p>
 
-            <h1 className="text-4xl sm:text-5xl lg:text-[52px] font-semibold leading-[1.1] tracking-tight text-[#244536] font-display">
+            <h1 className="fm-editorial-heading text-4xl sm:text-5xl font-semibold leading-[1.09] text-[#244536]">
               {isHi
                 ? 'बेहतर जुड़ी फार्मेसियाँ। आसान और सुरक्षित दवा पहुँच।'
                 : 'Better connected pharmacies. Smarter medicine access.'}
@@ -262,51 +266,46 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <p className="text-base sm:text-lg text-[#5A6056] leading-relaxed max-w-xl">
               {isHi
                 ? 'FairMeds फार्मेसियों को स्टॉक संभालने, एक्सपायरी नुकसान कम करने, दवाइयाँ खोजने और विश्वसनीय सप्लायर्स से जुड़ने में मदद करता है — सब कुछ एक शांत स्थान पर।'
-                : 'FairMeds helps pharmacies manage stock, reduce expiry losses, find medicines and connect with reliable suppliers — all in one calm apothecary workspace.'}
+                : 'FairMeds helps pharmacies manage stock, reduce expiry losses, find medicines and connect with reliable suppliers — all in one place.'}
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <button
                 type="button"
                 onClick={onEnterWorkspace}
-                className="min-h-[50px] px-6 py-3 rounded-xl text-sm font-semibold text-[#FFFCF6] inline-flex items-center gap-2 shadow-[0_8px_20px_-6px_rgba(36,69,54,0.45)] hover:opacity-95 transition-all hover:-translate-y-0.5 active:scale-[0.99]"
+                className="min-h-[50px] px-6 py-3 rounded-lg text-sm font-semibold text-[#FFFCF6] inline-flex items-center gap-2 shadow-sm hover:opacity-95 transition-all active:scale-[0.99]"
                 style={{
-                  background: 'linear-gradient(135deg, #213F31 0%, #315B4B 60%, #46705F 100%)',
+                  background: 'var(--fm-gradient-brand)',
                 }}
               >
                 <span>
                   {isHi ? 'फार्मेसी कार्यक्षेत्र में जाएँ' : 'Enter Pharmacy Workspace'}
                 </span>
-                <ArrowRight className="w-4 h-4 text-[#F5DFB0]" />
+                <ArrowRight className="w-4 h-4" />
               </button>
 
               <button
                 type="button"
                 onClick={onOpenRegistration}
-                className="min-h-[50px] px-5 py-3 rounded-xl border border-[#CFC6B6] bg-[#FFFCF6] hover:bg-[#EAE3D7] text-sm font-medium text-[#30342F] transition-all shadow-xs"
+                className="min-h-[50px] px-5 py-3 rounded-lg border border-[#CFC6B6] bg-[#FFFCF6] hover:bg-[#EAE3D7] text-sm font-medium text-[#30342F] transition-colors"
               >
                 {isHi ? 'फार्मेसी पंजीकृत करें' : 'Register Pharmacy'}
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 pt-2 text-xs text-[#5A6056]">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#FFFCF6]/80 border border-[#DDD5C7]">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#315B4B]" />
-                {isHi ? 'English व हिन्दी सहायता' : 'English & Hindi Interface'}
-              </span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#FFFCF6]/80 border border-[#DDD5C7]">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#D0B17B]" />
-                {isHi ? 'पुष्टि के बाद ही स्टॉक बदलाव' : 'Pharmacist-Confirmed Changes'}
-              </span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#FFFCF6]/80 border border-[#DDD5C7]">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#B96F58]" />
-                {isHi ? 'मित्र AI साथी' : 'Guided by Mitra Companion'}
-              </span>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-2 text-xs text-[#5A6056]">
+              <span>{isHi ? 'English व हिन्दी सहायता' : 'English & Hindi Interface'}</span>
+              <span aria-hidden="true">·</span>
+              <span>{isHi ? 'पुष्टि के बाद ही स्टॉक बदलाव' : 'Pharmacist-Confirmed Changes'}</span>
+              <span aria-hidden="true">·</span>
+              <span>{isHi ? 'मित्र AI साथी' : 'Guided by Mitra Companion'}</span>
             </div>
           </div>
 
-          <div className="lg:col-span-6 relative">
-            <LandingHeroIllustration reduceMotion={reduceMotion} />
+          <div className="lg:col-span-6">
+            <div className="rounded-2xl bg-[#FFFCF6]/65 border border-[#DDD5C7] p-3 sm:p-5">
+              <LandingHeroIllustration reduceMotion={reduceMotion} />
+            </div>
           </div>
         </div>
       </section>
@@ -314,23 +313,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* Five Feature Highlights (Asymmetric Editorial Rhythm) */}
       <section id="features" className="py-14 sm:py-18 bg-[#FFFCF6] border-b border-[#DDD5C7]">
         <div className="max-w-[1220px] mx-auto px-4 sm:px-6 space-y-8">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div className="max-w-2xl space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-[#B96F58]">
-                {isHi ? 'मुख्य क्षमताएँ' : 'Core Systems'}
-              </p>
-              <h2 className="text-2xl sm:text-3xl font-semibold text-[#244536] font-display">
-                {isHi
-                  ? 'व्यस्त काउंटर के लिए पाँच मुख्य प्रणालियाँ'
-                  : 'Five thoughtful systems built for busy pharmacy counters'}
-              </h2>
-              <p className="text-sm sm:text-base text-[#5A6056]">
-                {isHi
-                  ? 'बिना जटिल मेनू या अनावश्यक झंझट के रोज़मर्रा के काम को सरल बनाएँ।'
-                  : 'Designed so every owner and counter staff member can work calmly without cluttered menus.'}
-              </p>
-            </div>
-            <ApothecaryMortarDivider className="hidden sm:block w-14 h-14 shrink-0" />
+          <div className="max-w-2xl space-y-2">
+            <h2 className="fm-editorial-heading text-2xl sm:text-3xl font-semibold text-[#244536] leading-[1.15]">
+              {isHi
+                ? 'व्यस्त काउंटर के लिए पाँच मुख्य प्रणालियाँ'
+                : 'Five thoughtful systems built for busy pharmacy counters'}
+            </h2>
+            <p className="text-sm sm:text-base text-[#5A6056]">
+              {isHi
+                ? 'बिना जटिल मेनू या अनावश्यक झंझट के रोज़मर्रा के काम को सरल बनाएँ।'
+                : 'Designed so every owner and counter staff member can work calmly without cluttered menus.'}
+            </p>
           </div>
 
           <div className="grid md:grid-cols-6 gap-4">
@@ -339,27 +332,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 key={feat.kind}
                 className={`${
                   feat.wide ? 'md:col-span-3' : 'md:col-span-2'
-                } relative overflow-hidden rounded-2xl fm-card fm-card-interactive p-6 flex flex-col justify-between gap-4`}
+                } rounded-xl border border-[#DDD5C7] p-6 transition-transform duration-200 hover:-translate-y-0.5 flex flex-col justify-between gap-4`}
                 style={{
                   background:
-                    'linear-gradient(160deg, #FFFCF6 0%, #F5EFE4 100%)',
+                    'linear-gradient(160deg, var(--fm-surface) 0%, var(--fm-bg) 100%)',
                 }}
               >
-                {/* Decorative corner apothecary arc */}
-                <div
-                  className="absolute -right-8 -top-8 w-28 h-28 rounded-full pointer-events-none opacity-35"
-                  style={{
-                    background:
-                      feat.kind === 'rescue'
-                        ? 'radial-gradient(circle, rgba(185,111,88,0.28) 0%, transparent 70%)'
-                        : 'radial-gradient(circle, rgba(167,181,160,0.4) 0%, transparent 70%)',
-                  }}
-                />
-                <div className="relative flex items-start justify-between gap-4">
+                <div className="flex items-start justify-between gap-4">
                   <FeatureMotifGraphic kind={feat.kind} />
                 </div>
-                <div className="relative space-y-1.5">
-                  <h3 className="text-base font-semibold text-[#244536]">{feat.title}</h3>
+                <div className="space-y-1.5">
+                  <h3 className="text-base font-semibold text-[#30342F]">{feat.title}</h3>
                   <p className="text-sm text-[#5A6056] leading-relaxed">{feat.desc}</p>
                 </div>
               </div>
@@ -371,17 +354,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* How FairMeds Works */}
       <section
         id="how-it-works"
-        className="py-14 sm:py-18 border-b border-[#DDD5C7] fm-botanical-surface"
+        className="py-14 sm:py-18 border-b border-[#DDD5C7]"
         style={{
-          background: 'linear-gradient(180deg, #F3EDE2 0%, #EAE3D7 100%)',
+          background: 'linear-gradient(180deg, var(--fm-bg) 0%, var(--fm-surface-alt) 100%)',
         }}
       >
         <div className="max-w-[1220px] mx-auto px-4 sm:px-6 space-y-8">
           <div className="max-w-xl space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#315B4B]">
-              {isHi ? 'सरल कार्यप्रणाली' : 'Daily Rhythm'}
-            </p>
-            <h2 className="text-2xl sm:text-3xl font-semibold text-[#244536] font-display">
+            <h2 className="fm-editorial-heading text-2xl sm:text-3xl font-semibold text-[#244536] leading-[1.15]">
               {isHi ? 'FairMeds कैसे काम करता है' : 'How FairMeds works day to day'}
             </h2>
             <p className="text-sm text-[#5A6056]">
@@ -391,21 +371,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </p>
           </div>
 
-          <div className="grid md:grid-cols-3 gap-5 relative">
-            {steps.map((s, idx) => (
+          <div className="grid md:grid-cols-3 gap-5">
+            {steps.map((s) => (
               <div
                 key={s.num}
-                className="rounded-2xl fm-card p-6 space-y-3 relative overflow-hidden"
+                className="rounded-xl bg-[#FFFCF6] border border-[#DDD5C7] p-6 space-y-3"
               >
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#244536] text-[#F5DFB0] text-xs font-mono font-semibold shadow-xs">
-                    {s.num}
-                  </span>
-                  <span className="text-[11px] font-mono text-[#A7B5A0] tracking-wider">
-                    {idx === 0 ? 'CAPTURE' : idx === 1 ? 'RESCUE' : 'PROCURE'}
-                  </span>
-                </div>
-                <h3 className="text-base font-semibold text-[#244536]">{s.title}</h3>
+                <span className="text-sm font-mono font-semibold text-[#B96F58]">
+                  {s.num}.
+                </span>
+                <h3 className="text-base font-semibold text-[#30342F]">{s.title}</h3>
                 <p className="text-sm text-[#5A6056] leading-relaxed">{s.desc}</p>
               </div>
             ))}
@@ -419,7 +394,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           {/* Why Independent Pharmacies + Network Overview */}
           <div className="lg:col-span-7 rounded-2xl border border-[#DDD5C7] p-6 sm:p-8 flex flex-col justify-between gap-6 bg-[#F3EDE2]/65">
             <div className="space-y-4">
-              <h2 className="text-2xl sm:text-3xl font-semibold text-[#244536] font-display">
+              <h2 className="fm-editorial-heading text-2xl sm:text-3xl font-semibold text-[#244536] leading-[1.15]">
                 {isHi
                   ? 'स्वतंत्र फार्मेसियों और छोटे सप्लायर्स के लिए समान अवसर'
                   : 'Built to strengthen independent pharmacies and reliable local suppliers'}
@@ -464,31 +439,20 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
           {/* Bigger Mitra Botanical Firefly Showcase */}
           <div
-            className="lg:col-span-5 relative overflow-hidden rounded-2xl fm-card p-6 sm:p-8 flex flex-col items-center text-center justify-between gap-5"
+            className="lg:col-span-5 rounded-2xl border border-[#DDD5C7] p-6 sm:p-8 flex flex-col items-center text-center justify-between gap-5"
             style={{
-              background:
-                'linear-gradient(155deg, rgba(167,181,160,0.34) 0%, rgba(208,177,123,0.24) 55%, #FFFCF6 100%)',
+              background: 'var(--fm-gradient-card-tinted)',
             }}
           >
-            {/* Glowing apothecary crest behind Mitra */}
-            <div className="relative flex items-center justify-center">
-              <div
-                className="absolute w-36 h-36 rounded-full pointer-events-none"
-                style={{
-                  background:
-                    'radial-gradient(circle, rgba(245,223,176,0.75) 0%, rgba(167,181,160,0.25) 55%, transparent 72%)',
-                }}
-              />
-              <div className={reduceMotion ? '' : 'fm-float-slow relative'}>
-                <MitraCharacter expression="responding" size="xl" reduceMotion={reduceMotion} />
-              </div>
+            <div className={reduceMotion ? '' : 'fm-float-slow'}>
+              <MitraCharacter expression="responding" size="xl" reduceMotion={reduceMotion} />
             </div>
 
             <div className="space-y-2">
               <p className="text-xs font-semibold tracking-wide text-[#315B4B]">
                 {isHi ? 'आपका AI साथी — मित्र' : 'Meet Mitra — Your Botanical AI Companion'}
               </p>
-              <h3 className="text-xl font-semibold text-[#244536] font-display">
+              <h3 className="fm-editorial-heading text-xl font-semibold text-[#244536] leading-[1.25]">
                 “{isHi
                   ? 'नमस्ते! मैं मित्र हूँ। आज आपकी क्या मदद कर सकता हूँ?'
                   : "Namaste! I'm Mitra. What can I help you with today?"}”
@@ -518,17 +482,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <div
             className="rounded-2xl p-8 sm:p-10 text-[#FFFCF6] flex flex-col md:flex-row items-start md:items-center justify-between gap-6"
             style={{
-              background:
-                'linear-gradient(135deg, #244536 0%, #315B4B 60%, #4E7262 100%)',
+              background: 'var(--fm-gradient-brand)',
             }}
           >
             <div className="space-y-2 max-w-xl">
-              <h2 className="text-2xl sm:text-3xl font-semibold text-[#FFFCF6] font-display">
+              <h2 className="fm-editorial-heading text-2xl sm:text-3xl font-semibold text-[#F0F7F8] leading-[1.15]">
                 {isHi
                   ? 'अपनी फार्मेसी को कुछ मिनटों में तैयार करें'
                   : 'Set up your pharmacy store in a few calm steps'}
               </h2>
-              <p className="text-sm text-[#EAE3D7]">
+              <p className="text-sm text-[#CEE2E6]">
                 {isHi
                   ? 'पहले कार्यक्षेत्र का अनुभव देखें या ड्रग लाइसेंस और स्टाफ के साथ अपनी दुकान पंजीकृत करें।'
                   : 'Explore the sample store workspace immediately, or complete your pharmacy registration right away.'}
@@ -539,7 +502,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <button
                 type="button"
                 onClick={onOpenRegistration}
-                className="min-h-[48px] px-5 py-2.5 rounded-lg bg-[#D0B17B] hover:bg-[#DEC28F] text-[#244536] text-sm font-semibold transition-colors whitespace-nowrap"
+                className="min-h-[48px] px-5 py-2.5 rounded-lg bg-[var(--fm-brass-bg)] hover:bg-[var(--fm-brass-hover)] text-[var(--fm-brass-fg)] text-sm font-semibold transition-colors whitespace-nowrap"
               >
                 {isHi ? 'पंजीकरण शुरू करें' : 'Start Registration'}
               </button>
@@ -563,7 +526,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <div className="max-w-[1220px] mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <FairMedsLogoMark className="w-6 h-6" />
-            <span className="font-semibold text-[#30342F]">FairMeds</span>
+            <span className="fm-wordmark-sm text-sm text-[#30342F]">FairMeds</span>
             <span aria-hidden="true">·</span>
             <span>
               {isHi

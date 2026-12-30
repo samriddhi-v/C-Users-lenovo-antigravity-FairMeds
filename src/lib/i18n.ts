@@ -57,8 +57,8 @@ export const TEXT = {
 
     // Find Medicines
     findTitle: 'Find Medicines',
-    findDesc: 'Search the medicine catalogue, check verified availability, or scan a prescription.',
-    patientViewBtn: 'Patient View',
+    findDesc: 'Search the medicine catalogue, check verified availability, or scan a prescription. The separate patient-facing portal is available at /patient.',
+    patientViewBtn: 'Availability Lookup',
     pharmacistViewBtn: 'Manage My Store',
 
     // Suppliers & Orders
@@ -136,8 +136,8 @@ export const TEXT = {
 
     // Find Medicines
     findTitle: 'दवा खोजें',
-    findDesc: 'दवा कैटलॉग खोजें, पास की दुकानों में उपलब्धता देखें या पर्चा स्कैन करें।',
-    patientViewBtn: 'मरीज़ खोज व्यू',
+    findDesc: 'दवा कैटलॉग खोजें, सत्यापित उपलब्धता देखें या पर्चा स्कैन करें। अलग मरीज़ पोर्टल /patient पर उपलब्ध है।',
+    patientViewBtn: 'उपलब्धता खोज',
     pharmacistViewBtn: 'अपनी दुकान संभालें',
 
     // Suppliers & Orders

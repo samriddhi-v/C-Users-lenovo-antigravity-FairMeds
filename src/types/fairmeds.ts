@@ -131,6 +131,47 @@ export interface PoolRequest {
   status: 'queued_private' | 'aggregated_rfq' | 'approved' | 'declined' | 'delivered';
 }
 
+export const DELIVERY_FEEDBACK_NOTE_MAX_LENGTH = 300;
+export const DELIVERY_FEEDBACK_REVIEW_REASON_MAX_LENGTH = 300;
+export const DELIVERY_FEEDBACK_MAX_ISSUES = 6;
+
+export type DeliveryFeedbackOutcome =
+  | 'on_time'
+  | 'late'
+  | 'received_with_issues'
+  | 'not_yet_received';
+
+export type DeliveryFeedbackIssueCategory =
+  | 'late_delivery'
+  | 'missing_items'
+  | 'damaged_packaging'
+  | 'incorrect_products'
+  | 'quality_concern'
+  | 'other';
+
+export type DeliveryFeedbackReviewStatus =
+  | 'pending'
+  | 'confirmed'
+  | 'rejected'
+  | 'resolved';
+
+export interface DeliveryFeedbackRecord {
+  id: string;
+  pharmacyId: string;
+  supplierId: string;
+  orderId: string;
+  submitterId: string;
+  submittedAt: string; // YYYY-MM-DD HH:mm
+  outcome: DeliveryFeedbackOutcome;
+  issueCategories: DeliveryFeedbackIssueCategory[];
+  note?: string;
+  reviewStatus: DeliveryFeedbackReviewStatus;
+  reviewerId?: string;
+  reviewedAt?: string;
+  reviewReason?: string;
+  isDemo?: boolean;
+}
+
 export interface PublicAvailabilityItem {
   id: string;
   pharmacyId: string;
@@ -139,6 +180,14 @@ export interface PublicAvailabilityItem {
   locality: string;
   city: string;
   timings: string;
+  // Optional forward-compatible public location/contact fields.
+  // Note: firestore.rules `isValidPublicAvailability` currently allows only the core required keys above
+  // (contactPhone, address, pinCode, latitude, longitude are not yet permitted in live Firestore writes).
+  contactPhone?: string;
+  address?: string;
+  pinCode?: string;
+  latitude?: number;
+  longitude?: number;
   brandName: string;
   composition: string;
   strength: string;
@@ -193,12 +242,19 @@ export interface ExtractedInvoiceItem {
   strength: string;
   dosageForm: string;
   packSize?: string;
+  unit?: string;
   manufacturer: string;
+  printedBarcode?: string;
+  catalogueId?: string;
   batchNumber: string;
   expiryDate: string;
   quantity: number;
+  freeQuantity?: number;
   purchasePrice: number;
   mrp: number;
+  discountPercent?: number;
+  gstPercent?: number;
+  lineTotal?: number;
   confidenceNote?: string;
   uncertainFields?: string[];
 }
