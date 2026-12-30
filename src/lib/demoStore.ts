@@ -8,6 +8,7 @@ import {
 import { calculateSellableStockQty } from './pharmacyMetrics.js';
 import type {
   CatalogueMedicine,
+  DeliveryFeedbackRecord,
   InvoiceRecord,
   Language,
   MedicineBatch,
@@ -30,6 +31,7 @@ export interface WorkspaceState {
   invoices: InvoiceRecord[];
   rescueCases: RescueCase[];
   supplierOrders: SupplierOrder[];
+  deliveryFeedback?: DeliveryFeedbackRecord[];
   poolRequests: PoolRequest[];
   suppliers: SupplierProfile[];
   pools: ProcurementPoolItem[];
@@ -877,6 +879,53 @@ export function createInitialDemoState(): WorkspaceState {
     ...partnerPublicListings,
   ];
 
+  const deliveryFeedback: DeliveryFeedbackRecord[] = [
+    {
+      id: `${demoUid}__so_1`,
+      pharmacyId: demoUid,
+      supplierId: mewar.id,
+      orderId: 'so_1',
+      submitterId: demoUid,
+      submittedAt: `${addDaysIso(-1)} 16:40`,
+      outcome: 'on_time',
+      issueCategories: [],
+      note: 'All strips sealed with clear batch expiry (Demo).',
+      reviewStatus: 'confirmed',
+      reviewerId: 'demo_reviewer',
+      reviewedAt: `${addDaysIso(-1)} 18:05`,
+      reviewReason: 'Matched against dispatch slip (Demo only).',
+      isDemo: true,
+    },
+    {
+      id: `${demoUid}__so_3`,
+      pharmacyId: demoUid,
+      supplierId: rathore.id,
+      orderId: 'so_3',
+      submitterId: demoUid,
+      submittedAt: `${addDaysIso(-5)} 14:20`,
+      outcome: 'received_with_issues',
+      issueCategories: ['damaged_packaging'],
+      note: '3 strips arrived with damaged outer cartons (Demo).',
+      reviewStatus: 'pending',
+      isDemo: true,
+    },
+    {
+      id: `${demoUid}__so_4`,
+      pharmacyId: demoUid,
+      supplierId: suraj.id,
+      orderId: 'so_4',
+      submitterId: demoUid,
+      submittedAt: `${addDaysIso(-4)} 11:15`,
+      outcome: 'on_time',
+      issueCategories: [],
+      note: 'Delivered on schedule with accurate quantities (Demo).',
+      reviewStatus: 'confirmed',
+      reviewerId: 'demo_reviewer',
+      reviewedAt: `${addDaysIso(-4)} 13:30`,
+      reviewReason: 'Confirmed on-time receipt (Demo only).',
+      isDemo: true,
+    },
+  ];
   return {
     pharmacy,
     medicines,
@@ -885,6 +934,7 @@ export function createInitialDemoState(): WorkspaceState {
     invoices,
     rescueCases,
     supplierOrders,
+    deliveryFeedback,
     poolRequests,
     suppliers,
     pools,

@@ -957,6 +957,799 @@
   outline-offset: 2px;
 }
 
+/* ==========================================================================
+   FairMeds UI Effects Enhancement System (Plain CSS, theme-adaptive)
+   ========================================================================== */
+
+:root,
+[data-theme="light"] {
+  --fm-spot-color: rgba(17, 80, 84, 0.085);
+  --fm-shine-color: rgba(255, 252, 244, 0.56);
+  --fm-ripple-color: rgba(17, 80, 84, 0.22);
+  --fm-ripple-on-primary: rgba(255, 252, 246, 0.34);
+  --fm-glow-color: rgba(18, 109, 126, 0.26);
+  --fm-glow-drop: rgba(17, 80, 84, 0.32);
+  --fm-badge-glow: rgba(17, 80, 84, 0.16);
+  --fm-row-highlight-bg: rgba(207, 177, 118, 0.32);
+  --fm-row-highlight-ring: rgba(17, 80, 84, 0.28);
+  --fm-glass-bg: rgba(247, 244, 236, 0.78);
+  --fm-cat-fur: #174b54;
+  --fm-cat-belly: #ede9de;
+  --fm-cat-outline: #09252d;
+  --fm-cat-ear-inner: #d8a89a;
+  --fm-cat-eye: #f7e4b6;
+  --fm-cat-collar: #cfb176;
+}
+
+[data-theme="dark"],
+.dark {
+  --fm-spot-color: rgba(127, 211, 218, 0.11);
+  --fm-shine-color: rgba(163, 228, 232, 0.16);
+  --fm-ripple-color: rgba(127, 211, 218, 0.24);
+  --fm-ripple-on-primary: rgba(255, 255, 255, 0.28);
+  --fm-glow-color: rgba(127, 211, 218, 0.32);
+  --fm-glow-drop: rgba(127, 211, 218, 0.42);
+  --fm-badge-glow: rgba(127, 211, 218, 0.2);
+  --fm-row-highlight-bg: rgba(127, 211, 218, 0.18);
+  --fm-row-highlight-ring: rgba(127, 211, 218, 0.36);
+  --fm-glass-bg: rgba(12, 34, 42, 0.76);
+  --fm-cat-fur: #1f6b75;
+  --fm-cat-belly: #dcebed;
+  --fm-cat-outline: #07191f;
+  --fm-cat-ear-inner: #dfb0a2;
+  --fm-cat-eye: #ffe7ad;
+  --fm-cat-collar: #cfb176;
+}
+
+/* 23. Subtle linear + radial gradient ambient canvas refinement */
+.fm-texture {
+  background-image:
+    radial-gradient(ellipse at 8% 0%, rgba(24, 127, 145, 0.1), transparent 46%),
+    radial-gradient(ellipse at 95% 10%, rgba(207, 177, 118, 0.1), transparent 40%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, transparent 32%);
+}
+
+[data-theme="dark"] .fm-texture,
+.dark .fm-texture {
+  background-image:
+    radial-gradient(ellipse at 8% 0%, rgba(120, 203, 214, 0.09), transparent 46%),
+    radial-gradient(ellipse at 95% 10%, rgba(207, 177, 118, 0.06), transparent 40%),
+    linear-gradient(180deg, rgba(16, 56, 68, 0.36) 0%, transparent 36%);
+}
+
+/* 1. Scroll reveal (0.55s cubic-bezier(.2,.7,.2,1), once per element) */
+.fm-reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 0.55s cubic-bezier(0.2, 0.7, 0.2, 1),
+    transform 0.55s cubic-bezier(0.2, 0.7, 0.2, 1),
+    box-shadow var(--fm-duration-base) ease,
+    border-color var(--fm-duration-base) ease,
+    background-color var(--fm-duration-base) ease;
+  will-change: opacity, transform;
+}
+
+.fm-reveal.is-revealed {
+  opacity: 1;
+  transform: translateY(0);
+  will-change: auto;
+}
+
+/* 2. Fixed 3px gradient scroll progress bar (transform: scaleX) */
+#fm-scroll-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 80;
+  pointer-events: none;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: linear-gradient(90deg, var(--fm-primary-bg) 0%, var(--fm-cyan) 58%, var(--fm-brass-bg) 100%);
+  box-shadow: 0 1px 6px rgba(17, 80, 84, 0.28);
+}
+
+/* 3. Back to top button (appears past 420px, frosted glass) */
+#fm-back-to-top {
+  position: fixed;
+  left: 16px;
+  bottom: 18px;
+  z-index: 44;
+  width: 42px;
+  height: 42px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fm-heading);
+  background: var(--fm-glass-bg);
+  border: 1px solid var(--fm-border-strong);
+  box-shadow: var(--fm-shadow-popover);
+  backdrop-filter: blur(12px) saturate(1.18);
+  -webkit-backdrop-filter: blur(12px) saturate(1.18);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(12px) scale(0.92);
+  transition:
+    opacity 0.24s var(--fm-ease),
+    transform 0.24s var(--fm-ease),
+    box-shadow 0.2s ease,
+    border-color 0.2s ease,
+    filter 0.2s ease;
+}
+
+#fm-back-to-top.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+}
+
+#fm-back-to-top:hover {
+  transform: translateY(-3px) scale(1.04);
+  border-color: var(--fm-accent);
+  box-shadow: 0 10px 22px -8px var(--fm-glow-color), var(--fm-shadow-hover);
+  filter: brightness(1.04) saturate(1.12);
+}
+
+#fm-back-to-top:focus-visible {
+  outline: 2px solid var(--fm-focus-ring);
+  outline-offset: 2px;
+}
+
+/* 4. Smooth-scrolled searched table row highlight (~2s) */
+@keyframes fmRowHighlight {
+  0% {
+    background-color: var(--fm-row-highlight-bg);
+    box-shadow: inset 3px 0 0 var(--fm-accent), inset 0 0 0 1px var(--fm-row-highlight-ring);
+  }
+  72% {
+    background-color: var(--fm-row-highlight-bg);
+    box-shadow: inset 3px 0 0 var(--fm-accent), inset 0 0 0 1px var(--fm-row-highlight-ring);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: inset 0 0 0 transparent;
+  }
+}
+
+tr.fm-row-highlight,
+tr.fm-row-highlight > td {
+  animation: fmRowHighlight 2s ease-out forwards;
+}
+
+/* 5. Sticky table headers inside scrollable tables */
+.overflow-x-auto table thead th,
+.overflow-y-auto table thead th,
+[data-fm-sticky="true"] {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+/* 6. Hover lift on cards & buttons + 10. Hover glow + 14. Slight saturate/brightness */
+.fm-card,
+.fm-card-tinted {
+  position: relative;
+}
+
+.fm-card-interactive,
+.fm-card:hover {
+  will-change: auto;
+}
+
+.fm-card.is-revealed:hover,
+.fm-card-tinted.is-revealed:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--fm-shadow-hover), 0 0 0 1px var(--fm-border-strong), 0 10px 26px -12px var(--fm-glow-color);
+}
+
+.fm-card-interactive:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--fm-shadow-hover), 0 12px 28px -12px var(--fm-glow-color);
+  border-color: var(--fm-accent);
+}
+
+.fm-btn-primary,
+.fm-btn-secondary {
+  transition:
+    background-color var(--fm-duration-fast) ease,
+    transform var(--fm-duration-fast) var(--fm-ease),
+    box-shadow var(--fm-duration-fast) ease,
+    border-color var(--fm-duration-fast) ease,
+    filter var(--fm-duration-fast) ease;
+}
+
+.fm-btn-primary:hover:not(:disabled),
+.fm-btn-secondary:hover:not(:disabled) {
+  transform: translateY(-2px);
+  filter: brightness(1.05) saturate(1.1);
+}
+
+.fm-btn-primary:hover:not(:disabled) {
+  box-shadow: 0 8px 20px -6px var(--fm-glow-color), 0 0 0 1px var(--fm-glow-color);
+}
+
+.fm-btn-secondary:hover:not(:disabled) {
+  box-shadow: 0 8px 18px -8px var(--fm-glow-color);
+}
+
+button:hover:not(:disabled):not(#fm-cat-mascot) > svg.lucide {
+  filter: drop-shadow(0 0 5px var(--fm-glow-drop));
+}
+
+.fm-badge-breathe:hover {
+  filter: brightness(1.06) saturate(1.15);
+}
+
+/* 7. Cursor spotlight radial gradient inside cards and modals */
+.fm-card::before,
+.fm-card-tinted::before,
+[role="dialog"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0;
+  transition: opacity 0.28s ease;
+  background: radial-gradient(
+    280px circle at var(--fm-spot-x, 50%) var(--fm-spot-y, 50%),
+    var(--fm-spot-color),
+    transparent 68%
+  );
+}
+
+.fm-card.fm-spot-on::before,
+.fm-card-tinted.fm-spot-on::before,
+[role="dialog"].fm-spot-on::before {
+  opacity: 1;
+}
+
+/* 8. Button ripple effect (0.55s) */
+.fm-ripple-host {
+  position: relative;
+  overflow: hidden;
+}
+
+@keyframes fmRippleExpand {
+  from {
+    transform: scale(0);
+    opacity: 0.72;
+  }
+  to {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+.fm-ripple {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  z-index: 2;
+  background: var(--fm-ripple-color);
+  animation: fmRippleExpand 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+}
+
+.fm-btn-primary .fm-ripple {
+  background: var(--fm-ripple-on-primary);
+}
+
+/* 9. Card shine diagonal light streak (0.85s, no overflow: hidden needed) */
+@keyframes fmCardShineSweep {
+  0% {
+    background-position: -140% -140%;
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    background-position: 220% 220%;
+    opacity: 0;
+  }
+}
+
+.fm-card-interactive::after,
+.fm-card-shine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  background-image: linear-gradient(
+    118deg,
+    transparent 34%,
+    var(--fm-shine-color) 49%,
+    transparent 64%
+  );
+  background-size: 240% 240%;
+  background-repeat: no-repeat;
+  background-position: -140% -140%;
+}
+
+.fm-card-interactive:hover::after,
+.fm-card-shine:hover::after {
+  animation: fmCardShineSweep 0.85s cubic-bezier(0.22, 0.61, 0.36, 1) 1 forwards;
+}
+
+/* 11. Stat icons rotate -8deg and scale 1.1 on card hover */
+.fm-stat-icon {
+  transition: transform 0.28s cubic-bezier(0.2, 0.7, 0.2, 1), filter 0.28s ease;
+}
+
+.fm-card:hover .fm-stat-icon,
+.fm-card-tinted:hover .fm-stat-icon {
+  transform: rotate(-8deg) scale(1.1);
+  filter: drop-shadow(0 4px 8px var(--fm-glow-drop));
+}
+
+/* 12. Heading underline that animates in (0.8s) and extends full width on hover */
+@keyframes fmUnderlineIn {
+  from {
+    transform: scaleX(0);
+    opacity: 0.4;
+  }
+  to {
+    transform: scaleX(0.32);
+    opacity: 1;
+  }
+}
+
+h1.fm-editorial-heading,
+.fm-heading-underline {
+  position: relative;
+  display: inline-block;
+  padding-bottom: 6px;
+}
+
+h1.fm-editorial-heading::after,
+.fm-heading-underline::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 2.5px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, var(--fm-primary-bg) 0%, var(--fm-cyan) 65%, var(--fm-brass-bg) 100%);
+  transform-origin: left center;
+  transform: scaleX(0.32);
+  animation: fmUnderlineIn 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  transition: transform 0.34s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+h1.fm-editorial-heading:hover::after,
+.fm-heading-underline:hover::after {
+  transform: scaleX(1);
+}
+
+/* 13. Notification count pop (scale 1.22) on bell hover */
+.fm-bell-btn .fm-bell-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center;
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.2s ease;
+}
+
+.fm-bell-btn:hover .fm-bell-count {
+  transform: scale(1.22);
+  filter: brightness(1.08);
+}
+
+/* 15. Breathing glow on badges (3.5s) */
+@keyframes fmBadgeBreathe {
+  0%, 100% {
+    box-shadow: 0 0 0 0 var(--fm-badge-glow);
+  }
+  50% {
+    box-shadow: 0 0 12px 1px var(--fm-badge-glow);
+  }
+}
+
+.fm-badge-breathe {
+  animation: fmBadgeBreathe 3.5s ease-in-out infinite;
+  transition: filter 0.2s ease, transform 0.2s ease;
+}
+
+/* 16. Floating icons moving 5px up & down (3.6s, staggered delays) */
+@keyframes fmIconFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+.fm-float-icon {
+  animation: fmIconFloat 3.6s ease-in-out infinite;
+  animation-delay: var(--fm-float-delay, 0s);
+}
+
+/* 17. Twinkling sparkle on floating help button (1.7s) */
+@keyframes fmHelpSparkle {
+  0%, 100% {
+    transform: scale(0.55) rotate(0deg);
+    opacity: 0.35;
+  }
+  50% {
+    transform: scale(1.18) rotate(22deg);
+    opacity: 1;
+  }
+}
+
+.fm-help-sparkle {
+  position: absolute;
+  top: 4px;
+  left: 5px;
+  width: 11px;
+  height: 11px;
+  pointer-events: none;
+  z-index: 3;
+  background: radial-gradient(circle, #fffdf4 0%, #f7d179 48%, transparent 74%);
+  clip-path: polygon(
+    50% 0%,
+    63% 37%,
+    100% 50%,
+    63% 63%,
+    50% 100%,
+    37% 63%,
+    0% 50%,
+    37% 37%
+  );
+  filter: drop-shadow(0 0 4px rgba(247, 209, 121, 0.9));
+  animation: fmHelpSparkle 1.7s ease-in-out infinite;
+}
+
+/* 18. Pulsing ring on microphone button while listening (1s alternate) */
+@keyframes fmMicPulseRing {
+  from {
+    box-shadow: 0 0 0 0 rgba(158, 42, 43, 0.56);
+    transform: scale(0.98);
+  }
+  to {
+    box-shadow: 0 0 0 11px rgba(158, 42, 43, 0);
+    transform: scale(1.06);
+  }
+}
+
+.fm-mic-listening {
+  position: relative;
+  overflow: visible !important;
+}
+
+.fm-mic-listening::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  border: 2px solid #9e2a2b;
+  pointer-events: none;
+  animation: fmMicPulseRing 1s ease-in-out infinite alternate;
+}
+
+/* 19. Flowing dashed SVG connector line (stroke-dashoffset, 1s linear) */
+@keyframes fmDashFlow {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+.fm-dash-flow {
+  animation: fmDashFlow 1s linear infinite;
+}
+
+/* 20. Laser scan line moving top to bottom while scanning (1.5s, twice) */
+@keyframes fmScanLaser {
+  0% {
+    top: 8%;
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    top: 90%;
+    opacity: 0;
+  }
+}
+
+.fm-scan-laser {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 8%;
+  height: 2px;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 0%, #7fd3da 20%, var(--fm-brass-bg) 50%, #7fd3da 80%, transparent 100%);
+  box-shadow: 0 0 10px 1px rgba(127, 211, 218, 0.85), 0 0 4px rgba(207, 177, 118, 0.9);
+  animation: fmScanLaser 1.5s ease-in-out 2 forwards;
+}
+
+/* 21. Small draggable cat mascot (blinks, bops, twitches ears, swishes tail) */
+@keyframes fmCatBop {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2.4px); }
+}
+
+@keyframes fmCatBlink {
+  0%, 44%, 48%, 90%, 94%, 100% { transform: scaleY(1); }
+  46%, 92% { transform: scaleY(0.1); }
+}
+
+@keyframes fmCatEarL {
+  0%, 72%, 82%, 100% { transform: rotate(0deg); }
+  75% { transform: rotate(-10deg); }
+  79% { transform: rotate(4deg); }
+}
+
+@keyframes fmCatEarR {
+  0%, 62%, 72%, 100% { transform: rotate(0deg); }
+  65% { transform: rotate(10deg); }
+  69% { transform: rotate(-4deg); }
+}
+
+@keyframes fmCatTail {
+  0%, 100% { transform: rotate(-6deg); }
+  50% { transform: rotate(12deg); }
+}
+
+@keyframes fmCatPoke {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.14) rotate(-5deg); }
+  70% { transform: scale(0.96) rotate(4deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+#fm-cat-mascot {
+  position: fixed;
+  left: 16px;
+  bottom: 70px;
+  z-index: 43;
+  width: 52px;
+  height: 52px;
+  padding: 2px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--fm-glass-bg);
+  border: 1px solid var(--fm-border-strong);
+  box-shadow: var(--fm-shadow-popover);
+  backdrop-filter: blur(12px) saturate(1.15);
+  -webkit-backdrop-filter: blur(12px) saturate(1.15);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  transition: box-shadow 0.2s ease, border-color 0.2s ease, transform 0.18s ease;
+}
+
+#fm-cat-mascot:hover {
+  border-color: var(--fm-accent);
+  box-shadow: 0 10px 24px -8px var(--fm-glow-color), var(--fm-shadow-hover);
+  transform: translateY(-2px);
+}
+
+/* 25. Explicit grab / grabbing cursors for draggable floating buttons */
+[data-fm-help-fab="true"] {
+  cursor: grab;
+}
+
+#fm-cat-mascot.is-dragging,
+[data-fm-dragging="true"] {
+  cursor: grabbing !important;
+  box-shadow: 0 16px 34px -10px var(--fm-glow-color), var(--fm-shadow-modal);
+}
+
+#fm-cat-mascot.is-poked .fm-cat-svg {
+  animation: fmCatPoke 0.42s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.fm-cat-svg {
+  overflow: visible;
+  pointer-events: none;
+}
+
+.fm-cat-head {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: fmCatBop 2.8s ease-in-out infinite;
+}
+
+.fm-cat-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fmCatBlink 4.4s ease-in-out infinite;
+}
+
+.fm-cat-ear-l {
+  transform-box: fill-box;
+  transform-origin: right bottom;
+  animation: fmCatEarL 5.2s ease-in-out infinite;
+}
+
+.fm-cat-ear-r {
+  transform-box: fill-box;
+  transform-origin: left bottom;
+  animation: fmCatEarR 5.8s ease-in-out infinite;
+}
+
+.fm-cat-tail {
+  transform-box: fill-box;
+  transform-origin: left bottom;
+  animation: fmCatTail 2.4s ease-in-out infinite;
+}
+
+/* 22. Frosted glass surfaces */
+.fm-glass-header,
+.fm-dropdown-in {
+  backdrop-filter: blur(12px) saturate(1.18);
+  -webkit-backdrop-filter: blur(12px) saturate(1.18);
+}
+
+/* 26. Help panel pop-in with fade and scale (0.22s) */
+@keyframes fmHelpPanelIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+[data-fm-help-panel="true"] {
+  animation: fmHelpPanelIn 0.22s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  transform-origin: bottom right;
+  backdrop-filter: blur(14px) saturate(1.16);
+  -webkit-backdrop-filter: blur(14px) saturate(1.16);
+}
+
+[data-fm-help-panel="true"][data-fm-reduce-motion="true"] {
+  animation: none !important;
+}
+
+/* 27. Toast notifications */
+#fm-toast-container {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  max-width: min(92vw, 420px);
+}
+
+.fm-toast {
+  pointer-events: auto;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 15px;
+  border-radius: 12px;
+  font-size: 0.84rem;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--fm-heading);
+  background: var(--fm-glass-bg);
+  border: 1px solid var(--fm-border-strong);
+  box-shadow: var(--fm-shadow-popover);
+  backdrop-filter: blur(12px) saturate(1.2);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+  opacity: 0;
+  transform: translateY(14px) scale(0.96);
+  transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.fm-toast.is-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.fm-toast.is-leaving {
+  opacity: 0;
+  transform: translateY(8px) scale(0.97);
+}
+
+.fm-toast-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+  background: var(--fm-accent);
+  box-shadow: 0 0 8px var(--fm-glow-color);
+}
+
+.fm-toast-error .fm-toast-dot {
+  background: var(--fm-danger-dot, #9e2a2b);
+}
+
+.fm-toast-success .fm-toast-dot {
+  background: #1c8564;
+}
+
+/* 28. Dimmed frosted modal backdrop */
+.fixed.inset-0:has([role="dialog"]),
+div[role="dialog"][aria-modal="true"] {
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+/* 29. Animated progress bar */
+@keyframes fmProgressShimmer {
+  from {
+    background-position: 0% 50%;
+  }
+  to {
+    background-position: 200% 50%;
+  }
+}
+
+[role="progressbar"] > div,
+.fm-progress-animated {
+  background-image: linear-gradient(
+    90deg,
+    var(--fm-primary-bg) 0%,
+    var(--fm-cyan) 50%,
+    var(--fm-primary-bg) 100%
+  );
+  background-size: 200% 100%;
+  animation: fmProgressShimmer 2.4s linear infinite;
+  transition: width 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@media (max-width: 639px) {
+  #fm-back-to-top {
+    left: 12px;
+    bottom: 14px;
+    width: 38px;
+    height: 38px;
+  }
+
+  #fm-cat-mascot {
+    left: 12px;
+    bottom: 60px;
+    width: 44px;
+    height: 44px;
+  }
+
+  #fm-cat-mascot .fm-cat-svg {
+    width: 36px;
+    height: 36px;
+  }
+
+  #fm-toast-container {
+    bottom: 14px;
+    max-width: calc(100vw - 24px);
+  }
+}
+
 .motion-reduce .fm-float-slow,
 .motion-reduce .fm-float-drift,
 .motion-reduce .fm-wing-flutter,
@@ -971,10 +1764,59 @@
 .motion-reduce .fm-modal-in,
 .motion-reduce .fm-soft-glow,
 .motion-reduce .fm-pulse-ring,
+.motion-reduce .fm-reveal,
+.motion-reduce .fm-badge-breathe,
+.motion-reduce .fm-float-icon,
+.motion-reduce .fm-help-sparkle,
+.motion-reduce .fm-mic-listening::after,
+.motion-reduce .fm-dash-flow,
+.motion-reduce .fm-scan-laser,
+.motion-reduce .fm-cat-head,
+.motion-reduce .fm-cat-eyes,
+.motion-reduce .fm-cat-ear-l,
+.motion-reduce .fm-cat-ear-r,
+.motion-reduce .fm-cat-tail,
+.motion-reduce [role="progressbar"] > div,
 .motion-reduce * {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
+}
+
+.motion-reduce .fm-reveal {
+  opacity: 1 !important;
+  transform: none !important;
+}
+
+.motion-reduce [role="progressbar"] > div,
+.motion-reduce .fm-progress-animated {
+  animation: none !important;
+  background-image: none !important;
+  background-size: 100% 100% !important;
+}
+
+.motion-reduce .fm-float-slow,
+.motion-reduce .fm-float-drift,
+.motion-reduce .fm-wing-flutter,
+.motion-reduce .fm-wing-left-breathe,
+.motion-reduce .fm-wing-right-breathe,
+.motion-reduce .fm-wing-left-flutter,
+.motion-reduce .fm-wing-right-flutter,
+.motion-reduce .fm-lantern-pulse,
+.motion-reduce .fm-mote-drift,
+.motion-reduce .fm-soft-glow,
+.motion-reduce .fm-pulse-ring,
+.motion-reduce .fm-badge-breathe,
+.motion-reduce .fm-float-icon,
+.motion-reduce .fm-help-sparkle,
+.motion-reduce .fm-mic-listening::after,
+.motion-reduce .fm-dash-flow,
+.motion-reduce .fm-cat-head,
+.motion-reduce .fm-cat-eyes,
+.motion-reduce .fm-cat-ear-l,
+.motion-reduce .fm-cat-ear-r,
+.motion-reduce .fm-cat-tail {
+  animation: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -982,5 +1824,42 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .fm-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  [role="progressbar"] > div,
+  .fm-progress-animated {
+    animation: none !important;
+    background-image: none !important;
+    background-size: 100% 100% !important;
+  }
+
+  .fm-float-slow,
+  .fm-float-drift,
+  .fm-wing-flutter,
+  .fm-wing-left-breathe,
+  .fm-wing-right-breathe,
+  .fm-wing-left-flutter,
+  .fm-wing-right-flutter,
+  .fm-lantern-pulse,
+  .fm-mote-drift,
+  .fm-soft-glow,
+  .fm-pulse-ring,
+  .fm-badge-breathe,
+  .fm-float-icon,
+  .fm-help-sparkle,
+  .fm-mic-listening::after,
+  .fm-dash-flow,
+  .fm-cat-head,
+  .fm-cat-eyes,
+  .fm-cat-ear-l,
+  .fm-cat-ear-r,
+  .fm-cat-tail,
+  [data-fm-help-panel="true"] {
+    animation: none !important;
   }
 }

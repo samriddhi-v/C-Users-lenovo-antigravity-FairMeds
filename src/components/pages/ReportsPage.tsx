@@ -12,6 +12,7 @@ import {
   summarizePharmacyInventory,
 } from '../../lib/pharmacyMetrics';
 import type {
+  DeliveryFeedbackRecord,
   InvoiceRecord,
   Language,
   MedicineBatch,
@@ -35,6 +36,7 @@ interface ReportsPageProps {
   rescueCases: RescueCase[];
   suppliers: SupplierProfile[];
   supplierOrders?: SupplierOrder[];
+  deliveryFeedback?: DeliveryFeedbackRecord[];
   pools: ProcurementPoolItem[];
   poolRequests: PoolRequest[];
 }
@@ -54,6 +56,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
   rescueCases,
   suppliers,
   supplierOrders = [],
+  deliveryFeedback = [],
   pools,
   poolRequests,
 }) => {
@@ -159,10 +162,10 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
     return acc + Math.max(0, pool.baselineUnitPrice - pool.bestQuotePrice) * req.quantity;
   }, 0);
 
-  // 5. Deterministic Bayesian Supplier Performance (fairReachRanking.ts untouched)
+  // 5. Deterministic Bayesian Supplier Performance (strictly confirmed feedback only)
   const rankedSuppliers = useMemo(
-    () => rankSuppliersDeterministically(suppliers, supplierOrders),
-    [suppliers, supplierOrders]
+    () => rankSuppliersDeterministically(suppliers, supplierOrders, deliveryFeedback),
+    [suppliers, supplierOrders, deliveryFeedback]
   );
 
   const lastUpdatedLabel = new Date().toLocaleTimeString(hi ? 'hi-IN' : 'en-IN', {
@@ -554,11 +557,11 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
             <thead>
               <tr className="border-b border-[var(--fm-border)] bg-[var(--fm-surface-alt)] text-[var(--fm-text-soft)]">
                 <th className="py-2.5 px-3 font-semibold">Supplier</th>
-                <th className="py-2.5 px-3 font-semibold">Verification</th>
+                <th className="py-2.5 px-3 font-semibold">Verification & Grade</th>
                 <th className="py-2.5 px-3 font-semibold text-right">Confirmed Orders</th>
                 <th className="py-2.5 px-3 font-semibold text-right">Smoothed On-Time</th>
                 <th className="py-2.5 px-3 font-semibold text-right">Smoothed Correct</th>
-                <th className="py-2.5 px-3 font-semibold text-right">Disputed</th>
+                <th className="py-2.5 px-3 font-semibold text-right">Faults / Disputed</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--fm-border-soft)]">
@@ -569,9 +572,25 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                     {r.hasLimitedEvidence && (
                       <span className="ml-1.5 text-[var(--fm-accent)] font-medium">(New)</span>
                     )}
+                    <div className="font-mono text-[0.6875rem] font-normal text-[var(--fm-muted)]">
+                      Score {r.deterministicScore.toFixed(1)} · Grade {r.grade}
+                    </div>
                   </td>
                   <td className="py-2.5 px-3 text-[var(--fm-text-soft)]">
-                    DL: {r.supplier.drugLicenceStatus} · GST: {r.supplier.gstStatus}
+                    <span
+                      className={`inline-block font-semibold ${
+                        r.verificationTone === 'success'
+                          ? 'text-[var(--fm-success-fg)]'
+                          : r.verificationTone === 'warn'
+                          ? 'text-[var(--fm-warn-fg)]'
+                          : 'text-[var(--fm-danger-fg)]'
+                      }`}
+                    >
+                      {r.verificationStatus}
+                    </span>
+                    <div className="text-[0.6875rem] text-[var(--fm-muted)]">
+                      DL: {r.supplier.drugLicenceStatus} · GST: {r.supplier.gstStatus}
+                    </div>
                   </td>
                   <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--fm-text)]">
                     {r.confirmedOrdersCount} orders
@@ -586,10 +605,17 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                   </td>
                   <td
                     className={`py-2.5 px-3 text-right font-mono tabular-nums font-semibold ${
-                      r.disputedOrdersCount > 0 ? 'text-[var(--fm-danger-fg)]' : 'text-[var(--fm-muted)]'
+                      r.faultBreakdown.faultyOrdersCount > 0
+                        ? 'text-[var(--fm-danger-fg)]'
+                        : 'text-[var(--fm-muted)]'
                     }`}
                   >
-                    {r.disputedOrdersCount}
+                    {r.faultBreakdown.faultyOrdersCount} / {r.disputedOrdersCount}
+                    {r.pendingFeedbackCount > 0 && (
+                      <span className="block text-[0.65rem] font-normal text-[var(--fm-warn-fg)]">
+                        {r.pendingFeedbackCount} pending
+                      </span>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -611,12 +637,23 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                     <span className="ml-1.5 text-[var(--fm-accent)] font-medium">(New)</span>
                   )}
                 </p>
-                <span className="font-mono tabular-nums text-[var(--fm-muted)] shrink-0">
-                  {r.confirmedOrdersCount} orders
+                <span className="font-mono tabular-nums text-[var(--fm-heading)] font-semibold shrink-0">
+                  Grade {r.grade} · {r.deterministicScore.toFixed(1)}
                 </span>
               </div>
+              <p
+                className={`font-semibold ${
+                  r.verificationTone === 'success'
+                    ? 'text-[var(--fm-success-fg)]'
+                    : r.verificationTone === 'warn'
+                    ? 'text-[var(--fm-warn-fg)]'
+                    : 'text-[var(--fm-danger-fg)]'
+                }`}
+              >
+                {r.verificationStatus}
+              </p>
               <p className="text-[var(--fm-text-soft)]">
-                DL: {r.supplier.drugLicenceStatus} · GST: {r.supplier.gstStatus}
+                DL: {r.supplier.drugLicenceStatus} · GST: {r.supplier.gstStatus} · {r.confirmedOrdersCount} orders
               </p>
               <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono tabular-nums pt-0.5">
                 <span className="text-[var(--fm-success-fg)] font-semibold">
@@ -627,12 +664,13 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                 </span>
                 <span
                   className={
-                    r.disputedOrdersCount > 0
+                    r.faultBreakdown.faultyOrdersCount > 0
                       ? 'text-[var(--fm-danger-fg)] font-semibold'
                       : 'text-[var(--fm-muted)]'
                   }
                 >
-                  Disputed: {r.disputedOrdersCount}
+                  Confirmed faults: {r.faultBreakdown.faultyOrdersCount} · Disputed: {r.disputedOrdersCount}
+                  {r.pendingFeedbackCount > 0 ? ` · ${r.pendingFeedbackCount} pending` : ''}
                 </span>
               </div>
             </div>

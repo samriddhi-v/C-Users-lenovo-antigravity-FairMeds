@@ -164,11 +164,11 @@ export const ClinicAlertsPopover: React.FC<ClinicAlertsPopoverProps> = ({
         aria-expanded={open}
         aria-haspopup="dialog"
         title={hi ? 'अलर्ट' : 'Alerts'}
-        className="fm-focus relative min-h-[38px] min-w-[38px] px-2 sm:px-2.5 py-1.5 rounded-lg border border-[#A3E4E8]/22 bg-white/8 hover:bg-[#A3E4E8]/16 text-[#F0F7F8] text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer shrink-0"
+        className="fm-bell-btn fm-focus relative min-h-[38px] min-w-[38px] px-2 sm:px-2.5 py-1.5 rounded-lg border border-[#A3E4E8]/22 bg-white/8 hover:bg-[#A3E4E8]/16 text-[#F0F7F8] text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer shrink-0"
       >
         <Bell className="w-4 h-4 text-[#A3E4E8] shrink-0" />
         {alerts.length > 0 && (
-          <span className="px-1.5 py-0.5 rounded-full text-[10px] leading-none font-mono font-semibold bg-[var(--fm-danger-dot)] text-white tabular-nums">
+          <span className="fm-bell-count px-1.5 py-0.5 rounded-full text-[10px] leading-none font-mono font-semibold bg-[var(--fm-danger-dot)] text-white tabular-nums">
             {alerts.length > 9 ? '9+' : alerts.length}
           </span>
         )}

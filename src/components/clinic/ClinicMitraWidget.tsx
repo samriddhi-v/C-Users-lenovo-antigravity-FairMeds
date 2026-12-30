@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { FloatingMitraShell } from '../FloatingMitraShell';
 import { MitraCharacter, type MitraExpression } from '../MitraCharacter';
+import { MitraLanguageSwitcher } from '../MitraLanguageSwitcher';
 import { MitraMarkdown } from '../MitraMarkdown';
 import { MitraSpeakButton } from '../MitraSpeakButton';
 import { VoiceCaptureButton, type VoiceTranscriptMeta } from '../VoiceCaptureButton';
@@ -14,10 +15,16 @@ import type { UseClinicStoreResult } from '../../hooks/useClinicStore';
 import type { ClinicSection } from '../../types/clinic';
 import type { Language } from '../../types/fairmeds';
 import { buildClinicMitraSnapshot } from '../../lib/clinicUtils';
+import { postJson } from '../../lib/apiClient';
 import {
   detectMitraLanguage,
   extractTrailingLanguageTag,
   getLanguageMeta,
+  loadMitraResponsePreference,
+  resolveMitraFallbackLang,
+  saveMitraResponsePreference,
+  subscribeMitraResponsePreference,
+  type MitraResponseLanguageOption,
 } from '../../lib/mitraLanguage';
 
 interface ClinicMitraWidgetProps {
@@ -41,8 +48,11 @@ interface ChatMessage {
   text: string;
   langCode?: string;
   langLabel?: string;
+  sourceLangCode?: string;
+  sourceLangLabel?: string;
   draftAction?: MitraDraftAction | null;
   note?: string;
+  isLocalNotice?: boolean;
 }
 
 function mapDraftSectionToClinic(raw: string | undefined): ClinicSection {
@@ -92,8 +102,23 @@ export const ClinicMitraWidget: React.FC<ClinicMitraWidgetProps> = ({
   const [busy, setBusy] = useState(false);
   const [voiceActive, setVoiceActive] = useState({ recording: false, transcribing: false });
   const [expression, setExpression] = useState<MitraExpression>('idle');
+  const [responseLangPref, setResponseLangPref] =
+    useState<MitraResponseLanguageOption | null>(() =>
+      loadMitraResponsePreference('clinic')
+    );
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const exprTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return subscribeMitraResponsePreference('clinic', setResponseLangPref);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (exprTimerRef.current) window.clearTimeout(exprTimerRef.current);
+    };
+  }, []);
 
   const snapshot = useMemo(() => {
     if (!profile) return null;
@@ -160,36 +185,50 @@ export const ClinicMitraWidget: React.FC<ClinicMitraWidgetProps> = ({
         'Summarize pending requirements & orders',
       ];
 
-  const buildLocalHonestFallback = (queryText: string): { text: string; code: string; label: string } => {
+  const buildLocalHonestFallback = (
+    queryText: string,
+    preferredCode?: string,
+    voiceCode?: string
+  ): { text: string; code: string; label: string; unsupportedNativeFallback: boolean } => {
     const s = snapshot.reportsSummary;
     const detected = detectMitraLanguage(queryText, lang);
-    if (detected.code === 'hi') {
+    const resolved = resolveMitraFallbackLang(preferredCode, voiceCode, detected.code, lang);
+    if (resolved.code === 'hi') {
       return {
         code: 'hi',
         label: 'Hindi',
+        unsupportedNativeFallback: false,
         text: `लाइव AI सेवा अभी उपलब्ध नहीं है, पर आपके वर्तमान क्लिनिक रिकॉर्ड का सारांश यह है:\n• कुल दवाइयाँ: ${s.totalMedicines} (${s.totalUnits} यूनिट)\n• कम स्टॉक: ${s.lowStockCount}, खत्म: ${s.outOfStockCount}\n• समाप्त बैच: ${s.expiredBatchCount}, जल्द समाप्त (≤${s.expiryAlertWindowDays} दिन): ${s.expiringSoonBatchCount}\n• खुली माँग: ${s.openRequirementsCount}, खुले ऑर्डर: ${s.openSupplierOrdersCount}`,
       };
     }
-    if (detected.code === 'hinglish') {
+    if (resolved.code === 'hinglish') {
       return {
         code: 'hinglish',
         label: 'Hinglish',
+        unsupportedNativeFallback: false,
         text: `Live AI abhi unavailable hai, par aapke Clinic records ka summary yeh hai:\n• Total medicines: ${s.totalMedicines} (${s.totalUnits} units)\n• Low stock: ${s.lowStockCount}, Out of stock: ${s.outOfStockCount}\n• Expired batches: ${s.expiredBatchCount}, Expiring ≤${s.expiryAlertWindowDays}d: ${s.expiringSoonBatchCount}\n• Open requirements: ${s.openRequirementsCount}, Active orders: ${s.openSupplierOrdersCount}`,
       };
     }
     return {
-      code: 'en',
-      label: 'English',
+      code: resolved.code,
+      label: resolved.label,
+      unsupportedNativeFallback: resolved.unsupportedNativeFallback,
       text: `Live AI is unavailable right now, so here is a direct summary from your Clinic records:\n• Total medicines: ${s.totalMedicines} (${s.totalUnits} units)\n• Low stock: ${s.lowStockCount}, Out of stock: ${s.outOfStockCount}\n• Expired batches: ${s.expiredBatchCount}, Expiring ≤${s.expiryAlertWindowDays}d: ${s.expiringSoonBatchCount}\n• Open requirements: ${s.openRequirementsCount}, Active orders: ${s.openSupplierOrdersCount}`,
     };
   };
 
-  const sendMessage = async (textToSend: string, voiceMeta?: VoiceTranscriptMeta) => {
+  const sendMessage = async (
+    textToSend: string,
+    voiceMeta?: VoiceTranscriptMeta,
+    prefOverride?: MitraResponseLanguageOption | null,
+    appendUserMessage = true
+  ) => {
     const trimmed = textToSend.trim();
     if (!trimmed || busy) return;
     const detected = detectMitraLanguage(trimmed, lang);
     const userLangCode = voiceMeta?.detectedLanguage || detected.code;
     const userLangLabel = voiceMeta?.languageLabel || detected.label;
+    const effectivePref = prefOverride !== undefined ? prefOverride : responseLangPref;
 
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
@@ -198,45 +237,47 @@ export const ClinicMitraWidget: React.FC<ClinicMitraWidgetProps> = ({
       langCode: userLangCode,
       langLabel: userLangLabel,
     };
-    const nextHistory = [...messages, userMsg];
-    setMessages(nextHistory);
-    setInput('');
+    const nextHistory = appendUserMessage ? [...messages, userMsg] : messages;
+    if (appendUserMessage) {
+      setMessages(nextHistory);
+      setInput('');
+    }
     setBusy(true);
     setExpression('thinking');
 
     try {
-      const resp = await fetch('/api/ai/assistant', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userRole: 'clinic',
-          language: lang,
-          detectedLanguage: userLangCode,
-          currentSection: activeSection,
-          message: trimmed,
-          history: nextHistory.slice(-10).map((m) => ({ role: m.role, text: m.text })),
-          snapshot,
-        }),
-      });
-
-      const data = (await resp.json().catch(() => ({}))) as {
+      const data = await postJson<{
         reply?: string;
         detectedLanguage?: string;
         languageLabel?: string;
         draftAction?: MitraDraftAction | null;
-      };
+      }>('/api/ai/assistant', {
+        userRole: 'clinic',
+        language: lang,
+        detectedLanguage: userLangCode,
+        preferredLanguage: effectivePref?.code,
+        preferredLanguageLabel: effectivePref?.label,
+        currentSection: activeSection,
+        message: trimmed,
+        history: nextHistory.slice(-10).map((m) => ({ role: m.role, text: m.text })),
+        snapshot,
+      });
 
-      if (!resp.ok || !data.reply) {
-        const fb = buildLocalHonestFallback(trimmed);
+      if (!data.reply || !data.reply.trim()) {
+        const fb = buildLocalHonestFallback(trimmed, effectivePref?.code, voiceMeta?.detectedLanguage);
         setMessages((prev) => [
           ...prev,
           {
             id: `a-${Date.now()}`,
             role: 'assistant',
             text: fb.text,
-            langCode: fb.code,
-            langLabel: fb.label,
-            note: hi
+            langCode: effectivePref?.code || fb.code,
+            langLabel: effectivePref?.label || fb.label,
+            sourceLangCode: userLangCode,
+            sourceLangLabel: userLangLabel,
+            note: fb.unsupportedNativeFallback
+              ? `Live AI unavailable in ${fb.label} right now — showing verified counts in English.`
+              : hi
               ? 'केवल वास्तविक स्थानीय आंकड़े दिखाए गए हैं।'
               : 'Showing verified counts directly from your Clinic store.',
           },
@@ -244,8 +285,13 @@ export const ClinicMitraWidget: React.FC<ClinicMitraWidgetProps> = ({
         setExpression('responding');
       } else {
         const clean = extractTrailingLanguageTag(data.reply);
-        const replyCode = data.detectedLanguage || clean.code || userLangCode;
-        const replyLabel = data.languageLabel || clean.label || getLanguageMeta(replyCode).label;
+        const replyCode =
+          effectivePref?.code || data.detectedLanguage || clean.code || userLangCode;
+        const replyLabel =
+          effectivePref?.label ||
+          data.languageLabel ||
+          clean.label ||
+          getLanguageMeta(replyCode).label;
         setMessages((prev) => [
           ...prev,
           {
@@ -254,22 +300,28 @@ export const ClinicMitraWidget: React.FC<ClinicMitraWidgetProps> = ({
             text: clean.text,
             langCode: replyCode,
             langLabel: replyLabel,
+            sourceLangCode: userLangCode,
+            sourceLangLabel: userLangLabel,
             draftAction: data.draftAction ?? null,
           },
         ]);
         setExpression('success');
       }
     } catch {
-      const fb = buildLocalHonestFallback(trimmed);
+      const fb = buildLocalHonestFallback(trimmed, effectivePref?.code, voiceMeta?.detectedLanguage);
       setMessages((prev) => [
         ...prev,
         {
           id: `a-${Date.now()}`,
           role: 'assistant',
           text: fb.text,
-          langCode: fb.code,
-          langLabel: fb.label,
-          note: hi
+          langCode: effectivePref?.code || fb.code,
+          langLabel: effectivePref?.label || fb.label,
+          sourceLangCode: userLangCode,
+          sourceLangLabel: userLangLabel,
+          note: fb.unsupportedNativeFallback
+            ? `Offline fallback — live AI unavailable in ${fb.label}, showing verified counts in English.`
+            : hi
             ? 'ऑफ़लाइन फ़ॉलबैक — वास्तविक स्थानीय रिकॉर्ड से सारांश।'
             : 'Offline fallback using real local Clinic records.',
         },
@@ -277,7 +329,8 @@ export const ClinicMitraWidget: React.FC<ClinicMitraWidgetProps> = ({
       setExpression('responding');
     } finally {
       setBusy(false);
-      window.setTimeout(() => setExpression('idle'), 2400);
+      if (exprTimerRef.current) window.clearTimeout(exprTimerRef.current);
+      exprTimerRef.current = window.setTimeout(() => setExpression('idle'), 2400);
     }
   };
 
@@ -372,7 +425,12 @@ export const ClinicMitraWidget: React.FC<ClinicMitraWidgetProps> = ({
       }
     >
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3 bg-[var(--fm-bg)]">
+      <div
+        role="log"
+        aria-live="polite"
+        aria-label={hi ? 'मित्रा वार्तालाप' : 'Mitra conversation'}
+        className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3 bg-[var(--fm-bg)]"
+      >
         {messages.length === 0 ? (
           <div className="py-4 space-y-4">
             <div className="text-center space-y-2">
@@ -394,8 +452,9 @@ export const ClinicMitraWidget: React.FC<ClinicMitraWidgetProps> = ({
                 <button
                   key={prompt}
                   type="button"
+                  disabled={busy}
                   onClick={() => void sendMessage(prompt)}
-                  className="w-full text-left px-3.5 py-2.5 rounded-xl border border-[var(--fm-border)] bg-[var(--fm-surface)] hover:border-[var(--fm-cyan-border)] hover:bg-[var(--fm-cyan-bg)] text-xs font-medium text-[var(--fm-text)] transition-colors cursor-pointer"
+                  className="w-full text-left px-3.5 py-2.5 rounded-xl border border-[var(--fm-border)] bg-[var(--fm-surface)] hover:border-[var(--fm-cyan-border)] hover:bg-[var(--fm-cyan-bg)] text-xs font-medium text-[var(--fm-text)] transition-colors cursor-pointer disabled:opacity-50"
                 >
                   {prompt}
                 </button>
@@ -435,12 +494,29 @@ export const ClinicMitraWidget: React.FC<ClinicMitraWidgetProps> = ({
                     {m.note}
                   </p>
                 )}
-                {m.role === 'assistant' && (
+                {m.role === 'assistant' && !m.isLocalNotice && (
                   <div className="mt-2 pt-1.5 border-t border-[var(--fm-border)] flex flex-wrap items-center justify-between gap-2">
                     <MitraSpeakButton text={m.text} langCode={m.langCode} />
-                    {m.langLabel && (
-                      <span className="text-[10px] text-[var(--fm-muted)]">{m.langLabel}</span>
-                    )}
+                    <MitraLanguageSwitcher
+                      detectedCode={m.sourceLangCode || m.langCode}
+                      detectedLabel={m.sourceLangLabel || m.langLabel}
+                      activeCode={m.langCode}
+                      activeLabel={m.langLabel}
+                      disabled={busy}
+                      onSelect={(opt) => {
+                        setResponseLangPref(opt);
+                        saveMitraResponsePreference('clinic', opt);
+                        if ((m.langCode || '').toLowerCase() === opt.code.toLowerCase() || busy) {
+                          return;
+                        }
+                        void sendMessage(
+                          `Please reply naturally in ${opt.label} with the same friendly helpful tone:\n${m.text}`,
+                          undefined,
+                          opt,
+                          false
+                        );
+                      }}
+                    />
                   </div>
                 )}
                 {m.draftAction && (
@@ -498,20 +574,35 @@ export const ClinicMitraWidget: React.FC<ClinicMitraWidgetProps> = ({
           label=""
           onStateChange={setVoiceActive}
           onTranscript={(t, meta) => void sendMessage(t, meta)}
-          onError={(err) =>
+          onError={(err) => {
+            const code = responseLangPref?.code || lang;
             setMessages((prev) => [
               ...prev,
-              { id: `ve-${Date.now()}`, role: 'assistant', text: err, langCode: lang },
-            ])
-          }
+              {
+                id: `ve-${Date.now()}`,
+                role: 'assistant',
+                text: err,
+                langCode: code,
+                langLabel: responseLangPref?.label || getLanguageMeta(code).label,
+                isLocalNotice: true,
+              },
+            ]);
+          }}
         />
         <input
           ref={inputRef}
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
+          aria-label={
+            hi
+              ? 'अपनी पसंदीदा भाषा में मित्रा से संदेश लिखें'
+              : 'Type a message to Mitra in your preferred language'
+          }
           placeholder={
-            hi ? 'हिंदी, Hinglish या EN में पूछें…' : 'Ask in English, Hindi, Hinglish…'
+            hi
+              ? 'अपनी पसंदीदा भाषा में मित्र से कुछ भी पूछें...'
+              : 'Ask Mitra anything in your preferred language...'
           }
           className="flex-1 min-w-0 min-h-[42px] px-3 rounded-lg border border-[var(--fm-border-strong)] bg-[var(--fm-input-bg)] text-sm text-[var(--fm-text)] placeholder:text-[var(--fm-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--fm-focus-ring)]"
         />

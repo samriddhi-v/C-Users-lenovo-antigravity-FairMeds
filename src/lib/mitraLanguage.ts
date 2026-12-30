@@ -49,13 +49,20 @@ const HINGLISH_MARKERS = new Set([
   'aaj',
   'ab',
   'abhi',
+  'acha',
+  'achha',
   'aur',
+  'baad',
+  'baaki',
+  'baki',
+  'bata',
   'batao',
   'bataiye',
   'bache',
   'bacha',
   'bhi',
   'chahiye',
+  'cheez',
   'dawai',
   'dawaiyan',
   'dawaiya',
@@ -67,15 +74,19 @@ const HINGLISH_MARKERS = new Set([
   'hai',
   'hain',
   'ho',
+  'hoga',
+  'honge',
   'hogi',
   'hone',
   'hua',
   'hui',
   'jaana',
+  'jyada',
   'ka',
   'kab',
   'kaisa',
   'kaise',
+  'kal',
   'kam',
   'kar',
   'karo',
@@ -92,6 +103,7 @@ const HINGLISH_MARKERS = new Set([
   'kuch',
   'kya',
   'kyun',
+  'lekin',
   'maang',
   'mein',
   'mera',
@@ -108,20 +120,48 @@ const HINGLISH_MARKERS = new Set([
   'paas',
   'par',
   'pe',
+  'pehle',
   'pooch',
   'purana',
+  'rakha',
+  'rakhe',
+  'rehta',
   'sab',
   'se',
   'sirf',
   'theek',
+  'thoda',
   'tum',
   'wala',
   'wali',
   'wale',
   'yaar',
+  'zaroori',
+  'zyada',
 ]);
 
-const MARATHI_DEVANAGARI_HINTS = new Set(['आहे', 'आहेत', 'नाही', 'माझ्या', 'किती', 'सांगा', 'औषध', 'औषधे', 'कमी', 'दुकान']);
+const MARATHI_DEVANAGARI_HINTS = new Set([
+  'आहे',
+  'आहेत',
+  'आणि',
+  'औषध',
+  'औषधे',
+  'औषधांची',
+  'कमी',
+  'करा',
+  'कसे',
+  'किती',
+  'दुकान',
+  'दाखवा',
+  'नाही',
+  'पाहिजे',
+  'माझे',
+  'माझ्या',
+  'मध्ये',
+  'मिळेल',
+  'सांगा',
+  'हवे',
+]);
 
 const EXPLICIT_LANG_PATTERNS: Array<{ code: MitraLanguageCode; regex: RegExp }> = [
   { code: 'en', regex: /\b(in english|english mein|answer in english|reply in english|speak english)\b/i },
@@ -212,7 +252,10 @@ export function detectMitraLanguage(
     return { code: 'ur', ...LANG_META.ur, isMixed: hasLatin, uncertain: false, explicitRequest: false };
   }
   if (/[\u0900-\u097F]/.test(trimmed)) {
-    const devWords = trimmed.split(/\s+/);
+    const devWords = trimmed
+      .split(/\s+/)
+      .map((w) => w.replace(/[?!.,।,;:"'()\[\]{}]+$/g, '').replace(/^["'()\[\]{}]+/g, ''))
+      .filter(Boolean);
     const marathiHits = devWords.filter((w) => MARATHI_DEVANAGARI_HINTS.has(w)).length;
     if (marathiHits >= 1 && /[ळ]/.test(trimmed)) {
       return { code: 'mr', ...LANG_META.mr, isMixed: hasLatin, uncertain: false, explicitRequest: false };
@@ -357,6 +400,63 @@ export function extractTrailingLanguageTag(raw: string): {
   };
 }
 
+/**
+ * Consistent warm, calm voice profile applied uniformly across all languages
+ * wherever the browser's SpeechSynthesis voice supports rate, pitch, and volume.
+ */
+export const MITRA_VOICE_PROFILE = {
+  rate: 0.96,
+  pitch: 1.03,
+  volume: 1.0,
+} as const;
+
+function scoreSpeechVoice(voice: SpeechSynthesisVoice, targetLocale: string): number {
+  const name = (voice.name || '').toLowerCase();
+  const lang = (voice.lang || '').toLowerCase();
+  const target = targetLocale.toLowerCase();
+  const base = target.split('-')[0];
+
+  let score = 0;
+  if (lang === target) score += 40;
+  else if (lang.startsWith(`${base}-`) || lang === base) score += 25;
+  else return -1;
+
+  // Prefer natural, neural, enhanced, and warm conversational voices consistently
+  if (/natural|neural|online|wavenet|enhanced|premium/.test(name)) score += 30;
+  if (/google|microsoft|samantha|lekha|heera|swara|neerja|priya|aditi|raveena|tessa|karen|veena|anya/.test(name)) {
+    score += 18;
+  }
+  // Gently prefer consistent warm timbre when browsers expose common labels
+  if (/female|woman|soft|warm/.test(name)) score += 4;
+  if (lang.endsWith('-in')) score += 6;
+  // Deprioritize robotic/compact legacy voices when alternatives exist
+  if (/espeak|festival|compact|robot|desktop\s+legacy/.test(name)) score -= 25;
+
+  return score;
+}
+
+/**
+ * Strip markdown tokens so Mitra never reads symbols like "asterisk" aloud
+ * while preserving natural sentence pauses across all languages.
+ */
+export function cleanTextForSpeech(raw: string): string {
+  return raw
+    .replace(/\[\[LANG:[^\]]+\]\]/g, '')
+    .replace(/```[\s\S]*?```/g, '')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/_([^_]+)_/g, '$1')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/^\s*[-*•]\s+/gm, '')
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1')
+    .replace(/([.!?\u0964:;])\s*\n+/g, '$1 ')
+    .replace(/\n+/g, '. ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /** Check whether browser SpeechSynthesis actually has a usable voice for a BCP-47 language tag. */
 export function findSpeechSynthesisVoice(bcp47: string): {
   supported: boolean;
@@ -371,19 +471,27 @@ export function findSpeechSynthesisVoice(bcp47: string): {
     return { supported: true, voice: null, exactLocaleMatch: false };
   }
   const target = (bcp47 || 'en-IN').toLowerCase();
-  const base = target.split('-')[0];
 
-  const exact = voices.find((v) => v.lang.toLowerCase() === target);
-  if (exact) return { supported: true, voice: exact, exactLocaleMatch: true };
+  let bestVoice: SpeechSynthesisVoice | null = null;
+  let bestScore = -1;
+  for (const candidate of voices) {
+    const sc = scoreSpeechVoice(candidate, target);
+    if (sc > bestScore) {
+      bestScore = sc;
+      bestVoice = candidate;
+    }
+  }
 
-  const prefix = voices.find((v) => v.lang.toLowerCase().startsWith(`${base}-`) || v.lang.toLowerCase() === base);
-  if (prefix) return { supported: true, voice: prefix, exactLocaleMatch: false };
-
-  return { supported: true, voice: null, exactLocaleMatch: false };
+  return {
+    supported: true,
+    voice: bestVoice,
+    exactLocaleMatch: bestVoice ? bestVoice.lang.toLowerCase() === target : false,
+  };
 }
 
 /**
- * Speak Mitra text aloud using the browser's native speechSynthesis API.
+ * Speak Mitra text aloud using the browser's native speechSynthesis API with
+ * a consistent warm voice profile across languages.
  * Honestly reports when no matching voice is installed on the user's device.
  */
 export function speakMitraReply(
@@ -397,7 +505,7 @@ export function speakMitraReply(
       error: 'Voice playback is not supported in this browser.',
     };
   }
-  const clean = text.trim();
+  const clean = cleanTextForSpeech(text);
   if (!clean) return { started: false, error: 'Nothing to read aloud.' };
 
   const meta = getLanguageMeta(langCode);
@@ -417,7 +525,9 @@ export function speakMitraReply(
     const utterance = new SpeechSynthesisUtterance(clean);
     utterance.lang = voice?.lang || meta.bcp47;
     if (voice) utterance.voice = voice;
-    utterance.rate = 0.98;
+    utterance.rate = MITRA_VOICE_PROFILE.rate;
+    utterance.pitch = MITRA_VOICE_PROFILE.pitch;
+    utterance.volume = MITRA_VOICE_PROFILE.volume;
     utterance.onend = () => onEnd?.();
     utterance.onerror = () => onEnd?.();
     window.speechSynthesis.speak(utterance);
@@ -438,4 +548,155 @@ export function stopMitraSpeech(): void {
       // ignore cancel errors
     }
   }
+}
+
+export interface MitraResponseLanguageOption {
+  code: string;
+  label: string;
+  shortLabel?: string;
+}
+
+const MITRA_LANG_PREF_PREFIX = 'fairmeds_mitra_response_lang_';
+const MITRA_LANG_PREF_EVENT = 'fairmeds:mitra-response-lang-change';
+
+function isValidLangCode(code: string): boolean {
+  return /^[a-zA-Z_-]{2,16}$/.test(code.trim());
+}
+
+/**
+ * Resolve the effective response language code for local/offline fallbacks so
+ * locked user preferences and voice-detected language are respected consistently.
+ */
+export function resolveMitraFallbackLang(
+  preferredCode: string | undefined,
+  voiceCode: string | undefined,
+  detectedCode: string | undefined,
+  uiFallback: 'en' | 'hi' = 'en'
+): { code: string; label: string; unsupportedNativeFallback: boolean } {
+  const raw = (preferredCode || voiceCode || detectedCode || uiFallback).trim().toLowerCase();
+  const code = raw && raw !== 'unknown' ? raw : uiFallback;
+  const label = getLanguageMeta(code).label;
+  const unsupportedNativeFallback = code !== 'en' && code !== 'hi' && code !== 'hinglish';
+  return { code, label, unsupportedNativeFallback };
+}
+
+/**
+ * Load the user's persisted Mitra response language preference for a workspace.
+ * Returns null when automatic language matching is active.
+ */
+export function loadMitraResponsePreference(
+  scope: string
+): MitraResponseLanguageOption | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(`${MITRA_LANG_PREF_PREFIX}${scope}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { code?: unknown; label?: unknown };
+    if (
+      typeof parsed.code === 'string' &&
+      isValidLangCode(parsed.code) &&
+      typeof parsed.label === 'string' &&
+      parsed.label.trim()
+    ) {
+      return { code: parsed.code.toLowerCase(), label: parsed.label.trim() };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+export function saveMitraResponsePreference(
+  scope: string,
+  pref: MitraResponseLanguageOption | null
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const key = `${MITRA_LANG_PREF_PREFIX}${scope}`;
+    if (!pref) {
+      window.localStorage.removeItem(key);
+    } else {
+      window.localStorage.setItem(key, JSON.stringify({ code: pref.code, label: pref.label }));
+    }
+    window.dispatchEvent(
+      new CustomEvent(MITRA_LANG_PREF_EVENT, {
+        detail: { scope, pref },
+      })
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Keep multiple mounted Mitra surfaces in the same workspace (for example,
+ * Clinic Mitra page + floating drawer) and across browser tabs synchronized.
+ */
+export function subscribeMitraResponsePreference(
+  scope: string,
+  onChange: (pref: MitraResponseLanguageOption | null) => void
+): () => void {
+  if (typeof window === 'undefined') return () => undefined;
+
+  const key = `${MITRA_LANG_PREF_PREFIX}${scope}`;
+  const handleCustom = (ev: Event) => {
+    const detail = (ev as CustomEvent<{ scope?: string; pref?: MitraResponseLanguageOption | null }>).detail;
+    if (detail?.scope === scope) {
+      onChange(detail.pref ?? null);
+    }
+  };
+  const handleStorage = (ev: StorageEvent) => {
+    if (ev.key === key) {
+      onChange(loadMitraResponsePreference(scope));
+    }
+  };
+
+  window.addEventListener(MITRA_LANG_PREF_EVENT, handleCustom);
+  window.addEventListener('storage', handleStorage);
+  return () => {
+    window.removeEventListener(MITRA_LANG_PREF_EVENT, handleCustom);
+    window.removeEventListener('storage', handleStorage);
+  };
+}
+
+/**
+ * Build compact response-language switch options for a Mitra reply:
+ * - Hindi or Hinglish conversations offer: हिंदी · Hinglish · English
+ * - Any other non-English detected language offers: Reply in [Language] · English
+ * - Pure English conversations return [] unless another language was detected.
+ */
+export function getMitraLanguageOptions(
+  detectedCode?: string,
+  detectedLabel?: string,
+  activeCode?: string
+): MitraResponseLanguageOption[] {
+  const det = (detectedCode || '').toLowerCase();
+  const act = (activeCode || '').toLowerCase();
+
+  if (det === 'hi' || det === 'hinglish' || act === 'hi' || act === 'hinglish') {
+    return [
+      { code: 'hi', label: 'Hindi', shortLabel: 'हिंदी' },
+      { code: 'hinglish', label: 'Hinglish', shortLabel: 'Hinglish' },
+      { code: 'en', label: 'English', shortLabel: 'English' },
+    ];
+  }
+
+  const nonEnglishCode =
+    det && det !== 'en' && det !== 'unknown'
+      ? det
+      : act && act !== 'en' && act !== 'unknown'
+      ? act
+      : '';
+
+  if (nonEnglishCode) {
+    const label =
+      (nonEnglishCode === det && detectedLabel && detectedLabel.trim()) ||
+      getLanguageMeta(nonEnglishCode).label;
+    return [
+      { code: nonEnglishCode, label, shortLabel: `Reply in ${label}` },
+      { code: 'en', label: 'English', shortLabel: 'English' },
+    ];
+  }
+
+  return [];
 }

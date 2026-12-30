@@ -1,6 +1,7 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Loader2, Send, User as UserIcon } from 'lucide-react';
 import { MitraCharacter } from '../MitraCharacter';
+import { MitraLanguageSwitcher } from '../MitraLanguageSwitcher';
 import { MitraMarkdown } from '../MitraMarkdown';
 import { MitraSpeakButton } from '../MitraSpeakButton';
 import { VoiceCaptureButton, type VoiceTranscriptMeta } from '../VoiceCaptureButton';
@@ -8,10 +9,16 @@ import type { UseClinicStoreResult } from '../../hooks/useClinicStore';
 import type { ClinicSection } from '../../types/clinic';
 import type { Language } from '../../types/fairmeds';
 import { buildClinicMitraSnapshot } from '../../lib/clinicUtils';
+import { postJson } from '../../lib/apiClient';
 import {
   detectMitraLanguage,
   extractTrailingLanguageTag,
   getLanguageMeta,
+  loadMitraResponsePreference,
+  resolveMitraFallbackLang,
+  saveMitraResponsePreference,
+  subscribeMitraResponsePreference,
+  type MitraResponseLanguageOption,
 } from '../../lib/mitraLanguage';
 import {
   CLINIC_BTN_PRIMARY,
@@ -40,8 +47,11 @@ interface ChatMessage {
   text: string;
   langCode?: string;
   langLabel?: string;
+  sourceLangCode?: string;
+  sourceLangLabel?: string;
   draftAction?: MitraDraftAction | null;
   note?: string;
+  isLocalNotice?: boolean;
 }
 
 function mapDraftSectionToClinic(raw: string | undefined): ClinicSection {
@@ -101,7 +111,22 @@ export const ClinicMitraPage: React.FC<ClinicMitraPageProps> = ({
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [voiceActive, setVoiceActive] = useState({ recording: false, transcribing: false });
+  const [responseLangPref, setResponseLangPref] =
+    useState<MitraResponseLanguageOption | null>(() =>
+      loadMitraResponsePreference('clinic')
+    );
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const scrollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return subscribeMitraResponsePreference('clinic', setResponseLangPref);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
+    };
+  }, []);
 
   const enrichedSnapshot = useMemo(
     () => ({
@@ -133,36 +158,50 @@ export const ClinicMitraPage: React.FC<ClinicMitraPageProps> = ({
         'Which verified suppliers are currently available?',
       ];
 
-  const buildLocalHonestFallback = (queryText: string): { text: string; code: string; label: string } => {
+  const buildLocalHonestFallback = (
+    queryText: string,
+    preferredCode?: string,
+    voiceCode?: string
+  ): { text: string; code: string; label: string; unsupportedNativeFallback: boolean } => {
     const s = snapshot.reportsSummary;
     const detected = detectMitraLanguage(queryText, lang);
-    if (detected.code === 'hi') {
+    const resolved = resolveMitraFallbackLang(preferredCode, voiceCode, detected.code, lang);
+    if (resolved.code === 'hi') {
       return {
         code: 'hi',
         label: 'Hindi',
+        unsupportedNativeFallback: false,
         text: `लाइव AI सेवा अभी उपलब्ध नहीं है, पर आपके वास्तविक क्लिनिक रिकॉर्ड का ताज़ा सारांश यह है:\n• कुल दवाइयाँ: ${s.totalMedicines} (${s.totalUnits} यूनिट)\n• कम स्टॉक: ${s.lowStockCount}, खत्म: ${s.outOfStockCount}\n• समाप्त बैच: ${s.expiredBatchCount}, जल्द समाप्त (≤${s.expiryAlertWindowDays} दिन): ${s.expiringSoonBatchCount}\n• खुली माँग: ${s.openRequirementsCount}, खुले ऑर्डर: ${s.openSupplierOrdersCount}\n• उपलब्ध सत्यापित आपूर्तिकर्ता: ${s.verifiedSuppliersAvailable}`,
       };
     }
-    if (detected.code === 'hinglish') {
+    if (resolved.code === 'hinglish') {
       return {
         code: 'hinglish',
         label: 'Hinglish',
+        unsupportedNativeFallback: false,
         text: `Live AI service abhi unavailable hai, par aapke real Clinic records ka summary yeh hai:\n• Total medicines: ${s.totalMedicines} (${s.totalUnits} units)\n• Low stock: ${s.lowStockCount}, Out of stock: ${s.outOfStockCount}\n• Expired batches: ${s.expiredBatchCount}, Expiring ≤${s.expiryAlertWindowDays}d: ${s.expiringSoonBatchCount}\n• Open requirements: ${s.openRequirementsCount}, Pending orders: ${s.openSupplierOrdersCount}\n• Verified suppliers: ${s.verifiedSuppliersAvailable}`,
       };
     }
     return {
-      code: 'en',
-      label: 'English',
+      code: resolved.code,
+      label: resolved.label,
+      unsupportedNativeFallback: resolved.unsupportedNativeFallback,
       text: `The live AI assistant endpoint is unavailable right now, so here is a direct summary from your real Clinic records:\n• Total medicines: ${s.totalMedicines} (${s.totalUnits} units on hand)\n• Low stock: ${s.lowStockCount}, Out of stock: ${s.outOfStockCount}\n• Expired batches: ${s.expiredBatchCount}, Expiring within ${s.expiryAlertWindowDays}d: ${s.expiringSoonBatchCount}\n• Open requirements: ${s.openRequirementsCount}, Active orders: ${s.openSupplierOrdersCount}\n• Verified public suppliers available: ${s.verifiedSuppliersAvailable}`,
     };
   };
 
-  const sendMessage = async (textToSend: string, voiceMeta?: VoiceTranscriptMeta) => {
+  const sendMessage = async (
+    textToSend: string,
+    voiceMeta?: VoiceTranscriptMeta,
+    prefOverride?: MitraResponseLanguageOption | null,
+    appendUserMessage = true
+  ) => {
     const trimmed = textToSend.trim();
     if (!trimmed || busy) return;
     const detected = detectMitraLanguage(trimmed, lang);
     const userLangCode = voiceMeta?.detectedLanguage || detected.code;
     const userLangLabel = voiceMeta?.languageLabel || detected.label;
+    const effectivePref = prefOverride !== undefined ? prefOverride : responseLangPref;
 
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
@@ -171,53 +210,59 @@ export const ClinicMitraPage: React.FC<ClinicMitraPageProps> = ({
       langCode: userLangCode,
       langLabel: userLangLabel,
     };
-    const nextHistory = [...messages, userMsg];
-    setMessages(nextHistory);
-    setInput('');
+    const nextHistory = appendUserMessage ? [...messages, userMsg] : messages;
+    if (appendUserMessage) {
+      setMessages(nextHistory);
+      setInput('');
+    }
     setBusy(true);
 
     try {
-      const resp = await fetch('/api/ai/assistant', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userRole: 'clinic',
-          language: lang,
-          detectedLanguage: userLangCode,
-          currentSection: 'dashboard',
-          message: trimmed,
-          history: nextHistory.slice(-10).map((m) => ({ role: m.role, text: m.text })),
-          snapshot: enrichedSnapshot,
-        }),
-      });
-
-      const data = (await resp.json().catch(() => ({}))) as {
+      const data = await postJson<{
         reply?: string;
         detectedLanguage?: string;
         languageLabel?: string;
         draftAction?: MitraDraftAction | null;
-        error?: string;
-      };
+      }>('/api/ai/assistant', {
+        userRole: 'clinic',
+        language: lang,
+        detectedLanguage: userLangCode,
+        preferredLanguage: effectivePref?.code,
+        preferredLanguageLabel: effectivePref?.label,
+        currentSection: 'dashboard',
+        message: trimmed,
+        history: nextHistory.slice(-10).map((m) => ({ role: m.role, text: m.text })),
+        snapshot: enrichedSnapshot,
+      });
 
-      if (!resp.ok || !data.reply) {
-        const fb = buildLocalHonestFallback(trimmed);
+      if (!data.reply || !data.reply.trim()) {
+        const fb = buildLocalHonestFallback(trimmed, effectivePref?.code, voiceMeta?.detectedLanguage);
         setMessages((prev) => [
           ...prev,
           {
             id: `a-${Date.now()}`,
             role: 'assistant',
             text: fb.text,
-            langCode: fb.code,
-            langLabel: fb.label,
-            note: hi
+            langCode: effectivePref?.code || fb.code,
+            langLabel: effectivePref?.label || fb.label,
+            sourceLangCode: userLangCode,
+            sourceLangLabel: userLangLabel,
+            note: fb.unsupportedNativeFallback
+              ? `Live AI unavailable in ${fb.label} right now — showing verified counts in English.`
+              : hi
               ? 'लाइव AI सेवा से संपर्क नहीं हो सका — केवल वास्तविक स्थानीय आंकड़े दिखाए गए हैं।'
               : 'Live AI endpoint unavailable — showing real counts directly from your Clinic store.',
           },
         ]);
       } else {
         const clean = extractTrailingLanguageTag(data.reply);
-        const replyCode = data.detectedLanguage || clean.code || userLangCode;
-        const replyLabel = data.languageLabel || clean.label || getLanguageMeta(replyCode).label;
+        const replyCode =
+          effectivePref?.code || data.detectedLanguage || clean.code || userLangCode;
+        const replyLabel =
+          effectivePref?.label ||
+          data.languageLabel ||
+          clean.label ||
+          getLanguageMeta(replyCode).label;
         setMessages((prev) => [
           ...prev,
           {
@@ -226,28 +271,38 @@ export const ClinicMitraPage: React.FC<ClinicMitraPageProps> = ({
             text: clean.text,
             langCode: replyCode,
             langLabel: replyLabel,
+            sourceLangCode: userLangCode,
+            sourceLangLabel: userLangLabel,
             draftAction: data.draftAction ?? null,
           },
         ]);
       }
     } catch {
-      const fb = buildLocalHonestFallback(trimmed);
+      const fb = buildLocalHonestFallback(trimmed, effectivePref?.code, voiceMeta?.detectedLanguage);
       setMessages((prev) => [
         ...prev,
         {
           id: `a-${Date.now()}`,
           role: 'assistant',
           text: fb.text,
-          langCode: fb.code,
-          langLabel: fb.label,
-          note: hi
+          langCode: effectivePref?.code || fb.code,
+          langLabel: effectivePref?.label || fb.label,
+          sourceLangCode: userLangCode,
+          sourceLangLabel: userLangLabel,
+          note: fb.unsupportedNativeFallback
+            ? `Offline fallback — live AI unavailable in ${fb.label}, showing verified counts in English.`
+            : hi
             ? 'नेटवर्क या सेवा उपलब्ध नहीं — वास्तविक स्थानीय रिकॉर्ड से सारांश।'
             : 'Offline fallback using real local Clinic records.',
         },
       ]);
     } finally {
       setBusy(false);
-      setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 60);
+      if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
+      scrollTimerRef.current = window.setTimeout(
+        () => bottomRef.current?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth' }),
+        60
+      );
     }
   };
 
@@ -301,7 +356,12 @@ export const ClinicMitraPage: React.FC<ClinicMitraPageProps> = ({
 
       {/* Conversation Card */}
       <div className={`${CLINIC_CARD} flex flex-col min-h-[420px] max-h-[65vh]`}>
-        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+        <div
+          role="log"
+          aria-live="polite"
+          aria-label={hi ? 'मित्रा वार्तालाप' : 'Mitra conversation'}
+          className="flex-1 overflow-y-auto p-5 space-y-4"
+        >
           {messages.length === 0 ? (
             <div className="py-6 space-y-4">
               <div className="text-center space-y-2">
@@ -313,8 +373,8 @@ export const ClinicMitraPage: React.FC<ClinicMitraPageProps> = ({
                 </p>
                 <p className="text-xs text-[var(--fm-muted)]">
                   {hi
-                    ? 'नीचे से एक प्रश्न चुनें या अपना प्रश्न लिखें।'
-                    : 'Choose a quick prompt below or ask a question in English or Hindi.'}
+                    ? 'नीचे से एक प्रश्न चुनें या अपनी पसंदीदा भाषा में कुछ भी पूछें।'
+                    : 'Choose a quick prompt below or ask Mitra anything in your preferred language.'}
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-w-2xl mx-auto">
@@ -322,8 +382,9 @@ export const ClinicMitraPage: React.FC<ClinicMitraPageProps> = ({
                   <button
                     key={prompt}
                     type="button"
+                    disabled={busy}
                     onClick={() => void sendMessage(prompt)}
-                    className={`${CLINIC_SURFACE_SOFT} p-3 text-left text-xs font-medium text-[var(--fm-text-soft)] hover:border-[var(--fm-accent)]/40 hover:text-[var(--fm-text)] transition-colors cursor-pointer`}
+                    className={`${CLINIC_SURFACE_SOFT} p-3 text-left text-xs font-medium text-[var(--fm-text-soft)] hover:border-[var(--fm-accent)]/40 hover:text-[var(--fm-text)] transition-colors cursor-pointer disabled:opacity-50`}
                   >
                     {prompt}
                   </button>
@@ -358,12 +419,29 @@ export const ClinicMitraPage: React.FC<ClinicMitraPageProps> = ({
                       {m.note}
                     </p>
                   )}
-                  {m.role === 'assistant' && (
+                  {m.role === 'assistant' && !m.isLocalNotice && (
                     <div className="mt-2 pt-1.5 border-t border-[var(--fm-border)] flex flex-wrap items-center justify-between gap-2">
                       <MitraSpeakButton text={m.text} langCode={m.langCode} />
-                      {m.langLabel && (
-                        <span className="text-[10px] text-[var(--fm-muted)]">{m.langLabel}</span>
-                      )}
+                      <MitraLanguageSwitcher
+                        detectedCode={m.sourceLangCode || m.langCode}
+                        detectedLabel={m.sourceLangLabel || m.langLabel}
+                        activeCode={m.langCode}
+                        activeLabel={m.langLabel}
+                        disabled={busy}
+                        onSelect={(opt) => {
+                          setResponseLangPref(opt);
+                          saveMitraResponsePreference('clinic', opt);
+                          if ((m.langCode || '').toLowerCase() === opt.code.toLowerCase() || busy) {
+                            return;
+                          }
+                          void sendMessage(
+                            `Please reply naturally in ${opt.label} with the same friendly helpful tone:\n${m.text}`,
+                            undefined,
+                            opt,
+                            false
+                          );
+                        }}
+                      />
                     </div>
                   )}
                   {m.draftAction && (
@@ -415,21 +493,34 @@ export const ClinicMitraPage: React.FC<ClinicMitraPageProps> = ({
             label=""
             onStateChange={setVoiceActive}
             onTranscript={(t, meta) => void sendMessage(t, meta)}
-            onError={(err) =>
+            onError={(err) => {
+              const code = responseLangPref?.code || lang;
               setMessages((prev) => [
                 ...prev,
-                { id: `ve-${Date.now()}`, role: 'assistant', text: err, langCode: lang },
-              ])
-            }
+                {
+                  id: `ve-${Date.now()}`,
+                  role: 'assistant',
+                  text: err,
+                  langCode: code,
+                  langLabel: responseLangPref?.label || getLanguageMeta(code).label,
+                  isLocalNotice: true,
+                },
+              ]);
+            }}
           />
           <input
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
+            aria-label={
+              hi
+                ? 'अपनी पसंदीदा भाषा में मित्रा से संदेश लिखें'
+                : 'Type a message to Mitra in your preferred language'
+            }
             placeholder={
               hi
-                ? 'हिंदी, Hinglish, English या क्षेत्रीय भाषा में पूछें…'
-                : 'Ask in English, Hindi, Hinglish, or regional languages…'
+                ? 'अपनी पसंदीदा भाषा में मित्र से कुछ भी पूछें...'
+                : 'Ask Mitra anything in your preferred language...'
             }
             className={`${CLINIC_INPUT} flex-1`}
           />

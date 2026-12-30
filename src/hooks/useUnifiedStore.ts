@@ -37,7 +37,15 @@ import {
 } from '../lib/demoPersistence';
 import { resetDemoAccountExtension } from './useAccountUtilities';
 import { resetDemoPharmacyOperatingHours } from '../lib/operatingHoursStore';
+import {
+  validateDeliveryFeedbackInput,
+  validateDeliveryFeedbackTransition,
+} from '../lib/deliveryFeedback';
 import type {
+  DeliveryFeedbackIssueCategory,
+  DeliveryFeedbackOutcome,
+  DeliveryFeedbackRecord,
+  DeliveryFeedbackReviewStatus,
   ExtractedInvoiceItem,
   Language,
   MedicineBatch,
@@ -69,6 +77,7 @@ function migrateLegacyPharmacyDemoState(raw: unknown): WorkspaceState | null {
     invoices: raw.invoices,
     rescueCases: raw.rescueCases,
     supplierOrders: raw.supplierOrders,
+    deliveryFeedback: Array.isArray(raw.deliveryFeedback) ? raw.deliveryFeedback : [],
     poolRequests: raw.poolRequests,
     suppliers: raw.suppliers.length > 0 ? raw.suppliers : fresh.suppliers,
     pools: raw.pools.length > 0 ? raw.pools : fresh.pools,
@@ -190,6 +199,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
   const [cloudInvoices, setCloudInvoices] = useState<WorkspaceState['invoices']>([]);
   const [cloudRescues, setCloudRescues] = useState<RescueCase[]>([]);
   const [cloudOrders, setCloudOrders] = useState<SupplierOrder[]>([]);
+  const [cloudDeliveryFeedback, setCloudDeliveryFeedback] = useState<DeliveryFeedbackRecord[]>([]);
   const [cloudPoolReqs, setCloudPoolReqs] = useState<PoolRequest[]>([]);
   const [cloudSuppliers, setCloudSuppliers] = useState<SupplierProfile[]>([]);
   const [cloudPools, setCloudPools] = useState<ProcurementPoolItem[]>([]);
@@ -217,6 +227,7 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
     setCloudInvoices([]);
     setCloudRescues([]);
     setCloudOrders([]);
+    setCloudDeliveryFeedback([]);
     setCloudPoolReqs([]);
     setCloudSuppliers([]);
     setCloudPools([]);
@@ -363,6 +374,29 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
     watchSub<SupplierOrder>('supplierOrders', setCloudOrders);
     watchSub<PoolRequest>('poolRequests', setCloudPoolReqs);
 
+    // UX-only admin reviewer flag; Firestore rules independently enforce isAdmin() server-side.
+    const isVerifiedAdminUser =
+      Boolean(user.emailVerified) && user.email === 'samriddhiv4@gmail.com';
+    const feedbackQuery = isVerifiedAdminUser
+      ? query(collection(db, 'deliveryFeedback'), limit(200))
+      : query(collection(db, 'deliveryFeedback'), where('pharmacyId', '==', uid), limit(150));
+    unsubs.push(
+      onSnapshot(
+        feedbackQuery,
+        (snap) =>
+          setCloudDeliveryFeedback(
+            snap.docs.map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<DeliveryFeedbackRecord, 'id'>),
+            }))
+          ),
+        () => {
+          // Keep feedback empty cleanly if collection rules deny before deployment.
+          setCloudDeliveryFeedback([]);
+        }
+      )
+    );
+
     unsubs.push(
       onSnapshot(
         query(collection(db, 'suppliers'), where('isPublic', '==', true), limit(50)),
@@ -390,6 +424,9 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
   }, [enablePharmacySync, isPreviewMode, authReady, user, cloudPharmacyId]);
 
   const isCloud = !isPreviewMode && Boolean(user);
+  // UX-only indicator; Firestore rules independently enforce server-side admin verification.
+  const isAdminReviewer =
+    isCloud && Boolean(user?.emailVerified) && user?.email === 'samriddhiv4@gmail.com';
   const hasPharmacy = isPreviewMode ? true : Boolean(cloudPharmacy);
   // Strict isolation: never fall back to demoState for authenticated sessions or non-preview views.
   const pharmacy: PharmacyProfile | null = isPreviewMode ? demoState.pharmacy : cloudPharmacy;
@@ -399,6 +436,11 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
   const invoices = isPreviewMode ? demoState.invoices : isCloud ? cloudInvoices : [];
   const rescueCases = isPreviewMode ? demoState.rescueCases : isCloud ? cloudRescues : [];
   const supplierOrders = isPreviewMode ? demoState.supplierOrders : isCloud ? cloudOrders : [];
+  const deliveryFeedback: DeliveryFeedbackRecord[] = isPreviewMode
+    ? demoState.deliveryFeedback ?? []
+    : isCloud
+    ? cloudDeliveryFeedback
+    : [];
   const poolRequests = isPreviewMode ? demoState.poolRequests : isCloud ? cloudPoolReqs : [];
   const suppliers = isPreviewMode ? demoState.suppliers : isCloud ? cloudSuppliers : [];
   const pools = isPreviewMode ? demoState.pools : isCloud ? cloudPools : [];
@@ -1086,8 +1128,22 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
     [isPreviewMode, assertCloudPharmacyAuthorized]
   );
 
+  /**
+   * Updates strictly SupplierOrder workflow status (ordered | delivered | disputed).
+   * Does NOT mutate supplier aggregate metrics — FairReach reliability uses only
+   * confirmed DeliveryFeedbackRecord entries so feedback is never double-counted.
+   */
   const confirmOrderDelivery = useCallback(
-    async (order: SupplierOrder, onTimeAndAccurate: boolean, note?: string) => {
+    async (
+      order: SupplierOrder,
+      onTimeAndAccurate: boolean,
+      note?: string,
+      statusOverride?: SupplierOrder['status']
+    ) => {
+      const nextStatus: SupplierOrder['status'] =
+        statusOverride || (onTimeAndAccurate ? 'delivered' : 'disputed');
+      const nextReason = (note || '').trim().slice(0, 300);
+
       if (isPreviewMode) {
         setDemoState((prev) => ({
           ...prev,
@@ -1095,21 +1151,10 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
             o.id === order.id
               ? {
                   ...o,
-                  status: onTimeAndAccurate ? 'delivered' : 'disputed',
-                  disputeReason: note || '',
+                  status: nextStatus,
+                  disputeReason: nextReason,
                 }
               : o
-          ),
-          suppliers: prev.suppliers.map((s) =>
-            s.id === order.supplierId
-              ? {
-                  ...s,
-                  confirmedOrdersCount: s.confirmedOrdersCount + 1,
-                  onTimeRate: onTimeAndAccurate
-                    ? Math.min(100, Math.round((s.onTimeRate * s.confirmedOrdersCount + 100) / (s.confirmedOrdersCount + 1)))
-                    : Math.max(50, Math.round((s.onTimeRate * s.confirmedOrdersCount + 50) / (s.confirmedOrdersCount + 1))),
-                }
-              : s
           ),
         }));
         return;
@@ -1117,13 +1162,179 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
       const uid = assertCloudPharmacyAuthorized();
       const bw = writeBatch(db);
       bw.update(doc(db, `pharmacies/${uid}/supplierOrders`, order.id), {
-        status: onTimeAndAccurate ? 'delivered' : 'disputed',
-        disputeReason: note || '',
+        status: nextStatus,
+        disputeReason: nextReason,
         updatedAt: serverTimestamp(),
       });
       await bw.commit();
     },
     [isPreviewMode, assertCloudPharmacyAuthorized]
+  );
+
+  const submitDeliveryFeedback = useCallback(
+    async (
+      order: SupplierOrder,
+      input: {
+        outcome: DeliveryFeedbackOutcome;
+        issueCategories?: DeliveryFeedbackIssueCategory[];
+        note?: string;
+      }
+    ): Promise<DeliveryFeedbackRecord> => {
+      const supplier = suppliers.find((s) => s.id === order.supplierId);
+      const { stamp } = nowLabels();
+
+      if (isPreviewMode) {
+        const currentList = demoState.deliveryFeedback ?? [];
+        const checked = validateDeliveryFeedbackInput({
+          pharmacyId: demoState.pharmacy.id,
+          order,
+          submitterId: demoState.pharmacy.id,
+          outcome: input.outcome,
+          issueCategories: input.issueCategories,
+          note: input.note,
+          existingFeedback: currentList,
+          supplierOwnerId: supplier?.ownerId && supplier.ownerId !== demoState.pharmacy.id ? supplier.ownerId : undefined,
+          isDemo: true,
+          submittedAtLabel: stamp,
+        });
+        if (!checked.ok) {
+          throw new Error(checked.error);
+        }
+        const record = checked.value;
+        setDemoState((prev) => ({
+          ...prev,
+          deliveryFeedback: [record, ...(prev.deliveryFeedback ?? [])],
+        }));
+        return record;
+      }
+
+      const uid = assertCloudPharmacyAuthorized();
+      const checked = validateDeliveryFeedbackInput({
+        pharmacyId: uid,
+        order,
+        submitterId: uid,
+        outcome: input.outcome,
+        issueCategories: input.issueCategories,
+        note: input.note,
+        existingFeedback: cloudDeliveryFeedback,
+        supplierOwnerId: supplier?.ownerId,
+        isDemo: false,
+        submittedAtLabel: stamp,
+      });
+      if (!checked.ok) {
+        throw new Error(checked.error);
+      }
+      const record = checked.value;
+      const bw = writeBatch(db);
+      bw.set(doc(db, 'deliveryFeedback', record.id), {
+        id: record.id,
+        pharmacyId: record.pharmacyId,
+        supplierId: record.supplierId,
+        orderId: record.orderId,
+        submitterId: record.submitterId,
+        submittedAt: record.submittedAt,
+        outcome: record.outcome,
+        issueCategories: record.issueCategories,
+        ...(record.note ? { note: record.note } : {}),
+        reviewStatus: 'pending',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await bw.commit();
+      return record;
+    },
+    [
+      isPreviewMode,
+      suppliers,
+      demoState.deliveryFeedback,
+      demoState.pharmacy.id,
+      cloudDeliveryFeedback,
+      assertCloudPharmacyAuthorized,
+    ]
+  );
+
+  const reviewDeliveryFeedback = useCallback(
+    async (
+      feedbackId: string,
+      decision: Exclude<DeliveryFeedbackReviewStatus, 'pending'>,
+      reviewReason: string
+    ): Promise<void> => {
+      const { stamp } = nowLabels();
+
+      if (isPreviewMode) {
+        const currentList = demoState.deliveryFeedback ?? [];
+        const existing = currentList.find((f) => f.id === feedbackId);
+        const supplier = existing ? suppliers.find((s) => s.id === existing.supplierId) : undefined;
+        // Distinct demo reviewer persona prevents self-review bypass in demonstration mode.
+        const demoReviewerId = 'demo_reviewer';
+        const checked = validateDeliveryFeedbackTransition({
+          existing,
+          nextReviewStatus: decision,
+          actorUid: demoReviewerId,
+          isAuthorizedReviewer: true,
+          supplierOwnerId:
+            supplier?.ownerId && supplier.ownerId !== demoState.pharmacy.id
+              ? supplier.ownerId
+              : undefined,
+          reviewReason,
+          reviewedAtLabel: stamp,
+        });
+        if (!checked.ok) {
+          throw new Error(checked.error);
+        }
+        setDemoState((prev) => ({
+          ...prev,
+          deliveryFeedback: (prev.deliveryFeedback ?? []).map((f) =>
+            f.id === feedbackId
+              ? {
+                  ...f,
+                  reviewStatus: checked.value.reviewStatus,
+                  reviewerId: checked.value.reviewerId,
+                  reviewedAt: checked.value.reviewedAt,
+                  ...(checked.value.reviewReason
+                    ? { reviewReason: checked.value.reviewReason }
+                    : {}),
+                }
+              : f
+          ),
+        }));
+        return;
+      }
+
+      const uid = assertCloudPharmacyAuthorized();
+      const existing = cloudDeliveryFeedback.find((f) => f.id === feedbackId);
+      const supplier = existing ? suppliers.find((s) => s.id === existing.supplierId) : undefined;
+      const checked = validateDeliveryFeedbackTransition({
+        existing,
+        nextReviewStatus: decision,
+        actorUid: uid,
+        isAuthorizedReviewer: isAdminReviewer,
+        supplierOwnerId: supplier?.ownerId,
+        reviewReason,
+        reviewedAtLabel: stamp,
+      });
+      if (!checked.ok) {
+        throw new Error(checked.error);
+      }
+      const bw = writeBatch(db);
+      bw.update(doc(db, 'deliveryFeedback', feedbackId), {
+        reviewStatus: checked.value.reviewStatus,
+        reviewerId: uid,
+        reviewedAt: serverTimestamp(),
+        reviewReason: checked.value.reviewReason,
+        updatedAt: serverTimestamp(),
+      });
+      await bw.commit();
+    },
+    [
+      isPreviewMode,
+      demoState.deliveryFeedback,
+      demoState.pharmacy.id,
+      cloudDeliveryFeedback,
+      suppliers,
+      isAdminReviewer,
+      assertCloudPharmacyAuthorized,
+    ]
   );
 
   const joinPoolRequirement = useCallback(
@@ -1299,6 +1510,8 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
     invoices,
     rescueCases,
     supplierOrders,
+    deliveryFeedback,
+    isAdminReviewer,
     poolRequests,
     suppliers,
     pools,
@@ -1316,6 +1529,8 @@ export function useUnifiedStore(options: UseUnifiedStoreOptions = {}) {
     recordRescue,
     placeSupplierOrder,
     confirmOrderDelivery,
+    submitDeliveryFeedback,
+    reviewDeliveryFeedback,
     joinPoolRequirement,
     approvePoolRfq,
     updatePharmacyProfile,

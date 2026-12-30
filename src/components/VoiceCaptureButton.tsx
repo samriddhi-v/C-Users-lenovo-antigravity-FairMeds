@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Loader2, Mic, Square } from 'lucide-react';
 import { postJson } from '../lib/apiClient';
 import type { Language } from '../types/fairmeds';
@@ -32,15 +32,17 @@ export const VoiceCaptureButton: React.FC<VoiceCaptureButtonProps> = ({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<BlobPart[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
+  const mountedRef = useRef(true);
 
   const defaultLabel =
     label !== undefined
       ? label
       : hi
-      ? 'बोलें (हिंदी / Hinglish / EN)'
+      ? 'बोलें (अपनी भाषा में)'
       : 'Speak (Auto language)';
 
   const updateStatus = (nextRec: boolean, nextTrans: boolean) => {
+    if (!mountedRef.current) return;
     setRecording(nextRec);
     setTranscribing(nextTrans);
     onStateChange?.({ recording: nextRec, transcribing: nextTrans });
@@ -50,6 +52,24 @@ export const VoiceCaptureButton: React.FC<VoiceCaptureButtonProps> = ({
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
   };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      const rec = recorderRef.current;
+      recorderRef.current = null;
+      if (rec && rec.state !== 'inactive') {
+        try {
+          rec.onstop = null;
+          rec.stop();
+        } catch {
+          // ignore recorder stop errors on unmount
+        }
+      }
+      stopTracks();
+    };
+  }, []);
 
   const handleToggle = async () => {
     if (transcribing) return;
@@ -86,6 +106,7 @@ export const VoiceCaptureButton: React.FC<VoiceCaptureButtonProps> = ({
 
       rec.onstop = async () => {
         stopTracks();
+        if (!mountedRef.current) return;
         const blob = new Blob(chunksRef.current, { type: mimeType });
         if (blob.size < 200) {
           onError?.(
@@ -117,6 +138,7 @@ export const VoiceCaptureButton: React.FC<VoiceCaptureButtonProps> = ({
             audioBase64: base64,
             mimeType,
           });
+          if (!mountedRef.current) return;
           if (!data.transcript) {
             throw new Error(
               hi
@@ -130,6 +152,7 @@ export const VoiceCaptureButton: React.FC<VoiceCaptureButtonProps> = ({
             isMixedLanguage: data.isMixedLanguage,
           });
         } catch (err) {
+          if (!mountedRef.current) return;
           onError?.(
             err instanceof Error
               ? err.message
@@ -150,8 +173,8 @@ export const VoiceCaptureButton: React.FC<VoiceCaptureButtonProps> = ({
       updateStatus(false, false);
       onError?.(
         hi
-          ? 'माइक्रोफ़ोन एक्सेस उपलब्ध नहीं है। आप सीधे हिंदी, Hinglish या English में टाइप कर सकते हैं।'
-          : 'Microphone access is unavailable here. You can type in English, Hindi, Hinglish, or regional languages directly.'
+          ? 'माइक्रोफ़ोन एक्सेस उपलब्ध नहीं है। आप अपनी पसंदीदा भाषा में सीधे टाइप कर सकते हैं।'
+          : 'Microphone access is unavailable here. You can type directly in your preferred language.'
       );
     }
   };
@@ -185,21 +208,22 @@ export const VoiceCaptureButton: React.FC<VoiceCaptureButtonProps> = ({
             ? 'आवाज़ पढ़ी जा रही है…'
             : 'Transcribing…'
           : hi
-          ? 'बोलकर संदेश भेजें (हिंदी, Hinglish, EN व क्षेत्रीय भाषाएँ)'
-          : 'Speak in English, Hindi, Hinglish, or supported regional languages'
+          ? 'अपनी पसंदीदा भाषा में बोलकर संदेश भेजें'
+          : 'Speak in your preferred language'
       }
       aria-label={
         recording
           ? hi
             ? 'रिकॉर्डिंग रोकें'
             : 'Stop voice recording'
-          : defaultLabel || (hi ? 'आवाज़ से संदेश भेजें' : 'Speak message')
+          : defaultLabel || (hi ? 'अपनी पसंदीदा भाषा में बोलें' : 'Speak message in your preferred language')
       }
+      data-fm-listening={recording ? 'true' : 'false'}
       className={`${
         compact ? 'min-h-[40px] px-2.5 py-1.5 text-xs' : 'min-h-[44px] px-4 py-2 text-sm'
-      } rounded-lg border font-medium inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+      } rounded-lg border font-medium inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fm-focus-ring)] ${
         recording
-          ? 'bg-[#9E2A2B] text-[#FFFCF6] border-[#9E2A2B]'
+          ? 'fm-mic-listening bg-[#9E2A2B] text-[#FFFCF6] border-[#9E2A2B]'
           : 'bg-[var(--fm-surface)] hover:bg-[var(--fm-surface-2)] text-[var(--fm-accent)] border-[var(--fm-border-strong)]'
       } disabled:opacity-60`}
     >

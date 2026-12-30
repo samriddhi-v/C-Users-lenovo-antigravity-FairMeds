@@ -108,7 +108,7 @@ export function applyRootTheme(resolved: 'light' | 'dark') {
   root.style.colorScheme = resolved;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute('content', resolved === 'dark' ? '#0A171C' : '#F2F0E8');
+    meta.setAttribute('content', resolved === 'dark' ? '#071318' : '#ede9de');
   }
 }
 

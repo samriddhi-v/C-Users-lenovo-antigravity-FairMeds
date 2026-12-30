@@ -494,6 +494,8 @@ export const FloatingMitraShell: React.FC<FloatingMitraShellProps> = ({
       {!open && (
         <button
           type="button"
+          data-fm-help-fab="true"
+          data-fm-dragging={isAvatarDragging ? 'true' : undefined}
           onPointerDown={onAvatarPointerDown}
           onPointerMove={onAvatarPointerMove}
           onPointerUp={finishAvatarPointer}
@@ -532,6 +534,7 @@ export const FloatingMitraShell: React.FC<FloatingMitraShellProps> = ({
             aria-hidden="true"
             className="pointer-events-none absolute inset-[3.5px] rounded-full bg-gradient-to-br from-[#FFFDF9] via-[#F7EEFF] to-[#FFEFD4] shadow-[inset_0_1px_2px_rgba(255,255,255,0.92),inset_0_-1.5px_3px_rgba(74,39,61,0.12)] ring-1 ring-[#4E2B36]/15"
           />
+          <span aria-hidden="true" className="fm-help-sparkle" />
 
           <span className="relative flex items-center justify-center">
             <MitraCharacter
@@ -558,6 +561,8 @@ export const FloatingMitraShell: React.FC<FloatingMitraShellProps> = ({
         <aside
           id={dialogId}
           role="dialog"
+          data-fm-help-panel="true"
+          data-fm-reduce-motion={reduceMotion ? 'true' : undefined}
           aria-modal="false"
           aria-label={ariaLabel}
           style={{
@@ -571,9 +576,7 @@ export const FloatingMitraShell: React.FC<FloatingMitraShellProps> = ({
                 ? 'none'
                 : 'width 200ms cubic-bezier(0.22, 1, 0.36, 1), height 200ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
-          className={`fixed z-50 flex flex-col overflow-hidden rounded-2xl border border-[var(--fm-border-strong)] ring-1 ring-black/10 dark:ring-white/10 bg-[var(--fm-surface-elevated)] text-[var(--fm-text)] ${
-            reduceMotion ? '' : 'fm-modal-in'
-          }`}
+          className="fixed z-50 flex flex-col overflow-hidden rounded-2xl border border-[var(--fm-border-strong)] ring-1 ring-black/10 dark:ring-white/10 bg-[var(--fm-surface-elevated)] text-[var(--fm-text)]"
         >
           {/* Draggable Petrol & Blue-Green Header */}
           <div

@@ -846,6 +846,9 @@ function WorkspaceShell() {
               medicines={store.medicines}
               suppliers={store.suppliers}
               supplierOrders={store.supplierOrders}
+              deliveryFeedback={store.deliveryFeedback}
+              isPreviewMode={previewMode}
+              isAdminReviewer={store.isAdminReviewer}
               pools={store.pools}
               poolRequests={store.poolRequests}
               tabOverride={suppliersTabOverride}
@@ -854,6 +857,8 @@ function WorkspaceShell() {
               onClearPoolPrefill={() => setPrefilledPoolDraft(null)}
               onPlaceOrder={store.placeSupplierOrder}
               onConfirmDelivery={store.confirmOrderDelivery}
+              onSubmitFeedback={store.submitDeliveryFeedback}
+              onReviewFeedback={store.reviewDeliveryFeedback}
               onJoinPool={store.joinPoolRequirement}
               onApproveRfq={store.approvePoolRfq}
             />
@@ -869,6 +874,7 @@ function WorkspaceShell() {
               rescueCases={store.rescueCases}
               suppliers={store.suppliers}
               supplierOrders={store.supplierOrders}
+              deliveryFeedback={store.deliveryFeedback}
               pools={store.pools}
               poolRequests={store.poolRequests}
             />
@@ -925,6 +931,7 @@ function WorkspaceShell() {
         rescueCases={store.rescueCases}
         suppliers={store.suppliers}
         supplierOrders={store.supplierOrders}
+        deliveryFeedback={store.deliveryFeedback}
         onExecuteDraftAction={handleAssistantDraftAction}
       />
 

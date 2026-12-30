@@ -9,7 +9,7 @@
     <meta property="og:description" content="Medicine stock, invoice capture, expiry rescue, fair supplier discovery, and collective procurement platform for small pharmacies in India." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#F2F0E8" />
+    <meta name="theme-color" content="#ede9de" />
     <script>
       (function () {
         try {
@@ -26,7 +26,7 @@
           root.style.colorScheme = resolved;
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) {
-            meta.setAttribute('content', resolved === 'dark' ? '#0A171C' : '#F2F0E8');
+            meta.setAttribute('content', resolved === 'dark' ? '#071318' : '#ede9de');
           }
 
           var rawScale = localStorage.getItem('fairmeds_font_scale');
@@ -45,5 +45,6 @@
   <body class="antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script defer src="/ui-effects.js"></script>
   </body>
 </html>

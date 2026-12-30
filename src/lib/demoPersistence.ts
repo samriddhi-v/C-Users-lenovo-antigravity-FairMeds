@@ -1,6 +1,7 @@
 import type { WorkspaceState } from './demoStore';
 import type { DemoClinicState } from './demoClinicData';
 import type { PharmacySortMode } from './location';
+import { isValidDeliveryFeedbackRecord } from './deliveryFeedback';
 
 /**
  * Browser-local persistence layer strictly for FairMeds Demo Preview mode.
@@ -122,7 +123,16 @@ export function isValidPharmacyDemoState(value: unknown): value is WorkspaceStat
     'pools',
     'publicAvailability',
   ] as const;
-  return requiredArrays.every((k) => isArray(value[k]));
+  if (!requiredArrays.every((k) => isArray(value[k]))) return false;
+  if (value.deliveryFeedback !== undefined) {
+    if (
+      !isArray(value.deliveryFeedback) ||
+      !value.deliveryFeedback.every((entry) => isValidDeliveryFeedbackRecord(entry))
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** Validate core DemoClinicState structure to reject malformed/corrupted payloads. */

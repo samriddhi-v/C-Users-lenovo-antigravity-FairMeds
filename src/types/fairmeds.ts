@@ -131,6 +131,47 @@ export interface PoolRequest {
   status: 'queued_private' | 'aggregated_rfq' | 'approved' | 'declined' | 'delivered';
 }
 
+export const DELIVERY_FEEDBACK_NOTE_MAX_LENGTH = 300;
+export const DELIVERY_FEEDBACK_REVIEW_REASON_MAX_LENGTH = 300;
+export const DELIVERY_FEEDBACK_MAX_ISSUES = 6;
+
+export type DeliveryFeedbackOutcome =
+  | 'on_time'
+  | 'late'
+  | 'received_with_issues'
+  | 'not_yet_received';
+
+export type DeliveryFeedbackIssueCategory =
+  | 'late_delivery'
+  | 'missing_items'
+  | 'damaged_packaging'
+  | 'incorrect_products'
+  | 'quality_concern'
+  | 'other';
+
+export type DeliveryFeedbackReviewStatus =
+  | 'pending'
+  | 'confirmed'
+  | 'rejected'
+  | 'resolved';
+
+export interface DeliveryFeedbackRecord {
+  id: string;
+  pharmacyId: string;
+  supplierId: string;
+  orderId: string;
+  submitterId: string;
+  submittedAt: string; // YYYY-MM-DD HH:mm
+  outcome: DeliveryFeedbackOutcome;
+  issueCategories: DeliveryFeedbackIssueCategory[];
+  note?: string;
+  reviewStatus: DeliveryFeedbackReviewStatus;
+  reviewerId?: string;
+  reviewedAt?: string;
+  reviewReason?: string;
+  isDemo?: boolean;
+}
+
 export interface PublicAvailabilityItem {
   id: string;
   pharmacyId: string;

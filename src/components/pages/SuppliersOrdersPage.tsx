@@ -14,13 +14,32 @@ import { postJson } from '../../lib/apiClient';
 import { findCatalogueMatches } from '../../lib/catalogue';
 import { rankSuppliersDeterministically } from '../../lib/fairReachRanking';
 import { getText } from '../../lib/i18n';
-import type {
-  Language,
-  MedicineItem,
-  PoolRequest,
-  ProcurementPoolItem,
-  SupplierOrder,
-  SupplierProfile,
+import {
+  DELIVERY_FEEDBACK_ISSUE_CATEGORIES,
+  formatFeedbackOutcomeLabel,
+  formatIssueCategoryLabel,
+  formatReviewStatusLabel,
+} from '../../lib/deliveryFeedback';
+import {
+  DELIVERY_ISSUE_SUGGESTIONS,
+  DELIVERY_STATUS_OPTIONS,
+  encodeOrderDeliveryUpdate,
+  parseOrderDelivery,
+  type DeliveryUpdateStatus,
+} from '../../lib/orderDeliveryStatus';
+import {
+  DELIVERY_FEEDBACK_NOTE_MAX_LENGTH,
+  DELIVERY_FEEDBACK_REVIEW_REASON_MAX_LENGTH,
+  type DeliveryFeedbackIssueCategory,
+  type DeliveryFeedbackOutcome,
+  type DeliveryFeedbackRecord,
+  type DeliveryFeedbackReviewStatus,
+  type Language,
+  type MedicineItem,
+  type PoolRequest,
+  type ProcurementPoolItem,
+  type SupplierOrder,
+  type SupplierProfile,
 } from '../../types/fairmeds';
 import { VoiceCaptureButton } from '../VoiceCaptureButton';
 import { PoolProgressRing } from '../ApothecaryCharts';
@@ -41,6 +60,9 @@ interface SuppliersOrdersPageProps {
   medicines: MedicineItem[];
   suppliers: SupplierProfile[];
   supplierOrders: SupplierOrder[];
+  deliveryFeedback?: DeliveryFeedbackRecord[];
+  isPreviewMode?: boolean;
+  isAdminReviewer?: boolean;
   pools: ProcurementPoolItem[];
   poolRequests: PoolRequest[];
   tabOverride?: 'suppliers' | 'group_orders';
@@ -48,7 +70,25 @@ interface SuppliersOrdersPageProps {
   prefilledPoolDraft?: PoolPrefillDraft | null;
   onClearPoolPrefill?: () => void;
   onPlaceOrder: (supplier: SupplierProfile, itemsSummary: string, totalAmount: number) => Promise<void>;
-  onConfirmDelivery: (order: SupplierOrder, ok: boolean, note?: string) => Promise<void>;
+  onConfirmDelivery: (
+    order: SupplierOrder,
+    ok: boolean,
+    note?: string,
+    statusOverride?: SupplierOrder['status']
+  ) => Promise<void>;
+  onSubmitFeedback?: (
+    order: SupplierOrder,
+    input: {
+      outcome: DeliveryFeedbackOutcome;
+      issueCategories?: DeliveryFeedbackIssueCategory[];
+      note?: string;
+    }
+  ) => Promise<DeliveryFeedbackRecord>;
+  onReviewFeedback?: (
+    feedbackId: string,
+    decision: Exclude<DeliveryFeedbackReviewStatus, 'pending'>,
+    reviewReason: string
+  ) => Promise<void>;
   onJoinPool: (poolId: string, quantity: number, maxUnitPrice: number) => Promise<void>;
   onApproveRfq: (poolId: string, rfqDraftText: string) => Promise<void>;
 }
@@ -58,6 +98,9 @@ export const SuppliersOrdersPage: React.FC<SuppliersOrdersPageProps> = ({
   medicines,
   suppliers,
   supplierOrders,
+  deliveryFeedback = [],
+  isPreviewMode = false,
+  isAdminReviewer = false,
   pools,
   poolRequests,
   tabOverride,
@@ -66,6 +109,8 @@ export const SuppliersOrdersPage: React.FC<SuppliersOrdersPageProps> = ({
   onClearPoolPrefill,
   onPlaceOrder,
   onConfirmDelivery,
+  onSubmitFeedback,
+  onReviewFeedback,
   onJoinPool,
   onApproveRfq,
 }) => {
@@ -100,6 +145,39 @@ export const SuppliersOrdersPage: React.FC<SuppliersOrdersPageProps> = ({
   const [rfqReviewPool, setRfqReviewPool] = useState<ProcurementPoolItem | null>(null);
   const [rfqText, setRfqText] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Recent Orders & Delivery Updates state
+  const [orderFilter, setOrderFilter] = useState<'all' | 'pending' | 'received' | 'issues'>('all');
+  const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
+  const [editDeliveryStatus, setEditDeliveryStatus] =
+    useState<DeliveryUpdateStatus>('received_on_time');
+  const [editDeliveryNote, setEditDeliveryNote] = useState('');
+  const [savingOrderId, setSavingOrderId] = useState<string | null>(null);
+  const [orderError, setOrderError] = useState<string | null>(null);
+
+  // Structured Delivery Feedback state (decoupled from order workflow status)
+  const [feedbackOrderId, setFeedbackOrderId] = useState<string | null>(null);
+  const [fbOutcome, setFbOutcome] = useState<DeliveryFeedbackOutcome>('on_time');
+  const [fbIssues, setFbIssues] = useState<DeliveryFeedbackIssueCategory[]>([]);
+  const [fbNote, setFbNote] = useState('');
+  const [submittingFbOrderId, setSubmittingFbOrderId] = useState<string | null>(null);
+  const [fbError, setFbError] = useState<string | null>(null);
+
+  // Reviewer controls state (Demo Only in preview mode; verified admin only in live mode)
+  const [reviewingFeedbackId, setReviewingFeedbackId] = useState<string | null>(null);
+  const [reviewReasonDraft, setReviewReasonDraft] = useState('');
+  const [savingReviewId, setSavingReviewId] = useState<string | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+
+  const feedbackByOrderId = useMemo(() => {
+    const map = new Map<string, DeliveryFeedbackRecord>();
+    for (const fb of deliveryFeedback) {
+      if (!map.has(fb.orderId)) {
+        map.set(fb.orderId, fb);
+      }
+    }
+    return map;
+  }, [deliveryFeedback]);
 
   const selectedPool = useMemo(
     () => pools.find((p) => p.id === joinPoolId) || pools[0] || null,
@@ -136,10 +214,10 @@ export const SuppliersOrdersPage: React.FC<SuppliersOrdersPageProps> = ({
     }
   }, [prefilledPoolDraft, pools]);
 
-  // Deterministic Bayesian Ranking (NO LLM, fairReachRanking.ts untouched)
+  // Deterministic Bayesian Ranking (strictly consumes confirmed structured feedback only)
   const deterministicRanked = useMemo(
-    () => rankSuppliersDeterministically(suppliers, supplierOrders),
-    [suppliers, supplierOrders]
+    () => rankSuppliersDeterministically(suppliers, supplierOrders, deliveryFeedback),
+    [suppliers, supplierOrders, deliveryFeedback]
   );
 
   const visibleSuppliers = useMemo(() => {
@@ -233,6 +311,133 @@ export const SuppliersOrdersPage: React.FC<SuppliersOrdersPageProps> = ({
     () => findCatalogueMatches(demandMedicineName),
     [demandMedicineName]
   );
+
+  const visibleOrders = useMemo(() => {
+    const parsed = supplierOrders.map((ord) => ({ ord, info: parseOrderDelivery(ord) }));
+    if (orderFilter === 'pending') {
+      return parsed.filter(({ info }) => info.deliveryStatus === 'not_yet_received');
+    }
+    if (orderFilter === 'received') {
+      return parsed.filter(
+        ({ info }) =>
+          info.deliveryStatus === 'received_on_time' || info.deliveryStatus === 'received_late'
+      );
+    }
+    if (orderFilter === 'issues') {
+      return parsed.filter(
+        ({ info }) =>
+          info.deliveryStatus === 'received_with_issues' ||
+          info.deliveryStatus === 'disputed' ||
+          info.deliveryStatus === 'received_late'
+      );
+    }
+    return parsed;
+  }, [supplierOrders, orderFilter]);
+
+  const openOrderEditor = (ord: SupplierOrder) => {
+    const parsed = parseOrderDelivery(ord);
+    setEditingOrderId(ord.id);
+    setEditDeliveryStatus(parsed.deliveryStatus);
+    setEditDeliveryNote(parsed.note);
+  };
+
+  const handleSaveDeliveryUpdate = async (ord: SupplierOrder) => {
+    const encoded = encodeOrderDeliveryUpdate(editDeliveryStatus, editDeliveryNote);
+    setSavingOrderId(ord.id);
+    setOrderError(null);
+    try {
+      await onConfirmDelivery(
+        ord,
+        encoded.onTimeAndAccurate,
+        encoded.disputeReason,
+        encoded.status
+      );
+      setNotice(
+        `Order workflow status updated for ${ord.supplierName}: ${encoded.label}. Submit delivery feedback separately for FairReach reliability review.`
+      );
+      setEditingOrderId(null);
+      setEditDeliveryNote('');
+    } catch (err) {
+      setOrderError(err instanceof Error ? err.message : 'Unable to save order status update.');
+    } finally {
+      setSavingOrderId(null);
+    }
+  };
+
+  const toggleFeedbackIssue = (cat: DeliveryFeedbackIssueCategory) => {
+    setFbIssues((prev) =>
+      prev.includes(cat) ? prev.filter((item) => item !== cat) : [...prev, cat]
+    );
+  };
+
+  const openFeedbackForm = (ord: SupplierOrder) => {
+    const parsed = parseOrderDelivery(ord);
+    setFeedbackOrderId(ord.id);
+    setFbError(null);
+    if (parsed.deliveryStatus === 'received_late') {
+      setFbOutcome('late');
+      setFbIssues(['late_delivery']);
+    } else if (
+      parsed.deliveryStatus === 'received_with_issues' ||
+      parsed.deliveryStatus === 'disputed'
+    ) {
+      setFbOutcome('received_with_issues');
+      setFbIssues([]);
+    } else if (parsed.deliveryStatus === 'not_yet_received') {
+      setFbOutcome('not_yet_received');
+      setFbIssues([]);
+    } else {
+      setFbOutcome('on_time');
+      setFbIssues([]);
+    }
+    setFbNote('');
+  };
+
+  const handleSubmitFeedback = async (ord: SupplierOrder) => {
+    if (!onSubmitFeedback) return;
+    setSubmittingFbOrderId(ord.id);
+    setFbError(null);
+    try {
+      await onSubmitFeedback(ord, {
+        outcome: fbOutcome,
+        issueCategories: fbOutcome === 'on_time' ? [] : fbIssues,
+        note: fbNote,
+      });
+      setNotice(
+        `Delivery feedback submitted for ${ord.supplierName}. It is pending review and does not change the supplier ranking until confirmed.`
+      );
+      setFeedbackOrderId(null);
+      setFbNote('');
+      setFbIssues([]);
+    } catch (err) {
+      setFbError(err instanceof Error ? err.message : 'Unable to submit delivery feedback.');
+    } finally {
+      setSubmittingFbOrderId(null);
+    }
+  };
+
+  const handleReviewDecision = async (
+    fb: DeliveryFeedbackRecord,
+    decision: Exclude<DeliveryFeedbackReviewStatus, 'pending'>
+  ) => {
+    if (!onReviewFeedback) return;
+    setSavingReviewId(fb.id);
+    setReviewError(null);
+    try {
+      await onReviewFeedback(fb.id, decision, reviewReasonDraft);
+      setNotice(
+        isPreviewMode
+          ? `Demo review saved (${formatReviewStatusLabel(decision)}). Not real supplier verification.`
+          : `Delivery feedback marked ${formatReviewStatusLabel(decision)}.`
+      );
+      setReviewingFeedbackId(null);
+      setReviewReasonDraft('');
+    } catch (err) {
+      setReviewError(err instanceof Error ? err.message : 'Unable to record review decision.');
+    } finally {
+      setSavingReviewId(null);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -334,9 +539,24 @@ export const SuppliersOrdersPage: React.FC<SuppliersOrdersPageProps> = ({
                   <div className="space-y-3">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <span className="inline-flex items-center gap-1.5 text-[0.6875rem] font-mono font-semibold px-2.5 py-0.5 rounded-md bg-[var(--fm-info-bg)] border border-[var(--fm-info-border)] text-[var(--fm-info-fg)] tabular-nums">
-                          #{idx + 1} · Score {ranked.deterministicScore.toFixed(1)}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1.5 text-[0.6875rem] font-mono font-semibold px-2.5 py-0.5 rounded-md bg-[var(--fm-info-bg)] border border-[var(--fm-info-border)] text-[var(--fm-info-fg)] tabular-nums">
+                            #{idx + 1} · Score {ranked.deterministicScore.toFixed(1)}
+                          </span>
+                          <span
+                            className={`inline-flex items-center text-[0.6875rem] font-mono font-bold px-2 py-0.5 rounded-md border ${
+                              ranked.grade === 'A'
+                                ? 'bg-[var(--fm-success-bg)] border-[var(--fm-success-border)] text-[var(--fm-success-fg)]'
+                                : ranked.grade === 'B'
+                                ? 'bg-[var(--fm-info-bg)] border-[var(--fm-info-border)] text-[var(--fm-info-fg)]'
+                                : ranked.grade === 'C'
+                                ? 'bg-[var(--fm-warn-bg)] border-[var(--fm-warn-border)] text-[var(--fm-warn-fg)]'
+                                : 'bg-[var(--fm-danger-bg)] border-[var(--fm-danger-border)] text-[var(--fm-danger-fg)]'
+                            }`}
+                          >
+                            Grade {ranked.grade}
+                          </span>
+                        </div>
                         <h3 className="text-base font-semibold text-[var(--fm-heading)] mt-2">
                           {s.name}
                         </h3>
@@ -384,9 +604,23 @@ export const SuppliersOrdersPage: React.FC<SuppliersOrdersPageProps> = ({
                     {/* Transparent Trust Passport */}
                     <div className="border border-[var(--fm-info-border)] bg-[var(--fm-surface-2)] rounded-xl p-3.5 text-xs space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold text-[var(--fm-heading)]">Trust Passport</span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-[var(--fm-heading)]">Trust Passport</span>
+                          <span
+                            className={`inline-flex items-center text-[0.6875rem] font-semibold px-2 py-0.5 rounded-md border ${
+                              ranked.verificationTone === 'success'
+                                ? 'bg-[var(--fm-success-bg)] border-[var(--fm-success-border)] text-[var(--fm-success-fg)]'
+                                : ranked.verificationTone === 'warn'
+                                ? 'bg-[var(--fm-warn-bg)] border-[var(--fm-warn-border)] text-[var(--fm-warn-fg)]'
+                                : 'bg-[var(--fm-danger-bg)] border-[var(--fm-danger-border)] text-[var(--fm-danger-fg)]'
+                            }`}
+                          >
+                            {ranked.verificationStatus}
+                          </span>
+                        </div>
                         <span className="font-mono text-[var(--fm-text-soft)] tabular-nums">
                           {ranked.confirmedOrdersCount} confirmed
+                          {ranked.faultBreakdown.lateCount > 0 ? ` · ${ranked.faultBreakdown.lateCount} late` : ''}
                           {ranked.disputedOrdersCount > 0 ? ` · ${ranked.disputedOrdersCount} disputed` : ''}
                           {ranked.unconfirmedOrdersCount > 0
                             ? ` · ${ranked.unconfirmedOrdersCount} pending`
@@ -424,6 +658,70 @@ export const SuppliersOrdersPage: React.FC<SuppliersOrdersPageProps> = ({
                         </div>
                       </div>
                       <p className="text-[0.6875rem] text-[var(--fm-muted)]">{ranked.explanation}</p>
+                      <details className="pt-1 border-t border-[var(--fm-border-soft)]">
+                        <summary className="text-[0.6875rem] font-semibold text-[var(--fm-accent)] cursor-pointer select-none">
+                          Score reasons & audit trail ({ranked.auditTrail.length})
+                        </summary>
+                        <div className="mt-2 space-y-1.5 text-[0.6875rem]">
+                          <p className="text-[var(--fm-text-soft)]">
+                            <strong className="text-[var(--fm-heading)]">Verification:</strong>{' '}
+                            {ranked.verificationReason}
+                          </p>
+                          {ranked.faultBreakdown.fulfillmentReliabilityPercent !== null && (
+                            <p className="text-[var(--fm-muted)] font-mono tabular-nums">
+                              Recent fulfillment reliability:{' '}
+                              {ranked.faultBreakdown.fulfillmentReliabilityPercent}% · Score
+                              adjustment: +{ranked.faultBreakdown.timelyBonus} / -
+                              {ranked.faultBreakdown.totalPenalty}
+                            </p>
+                          )}
+                          {ranked.auditTrail.length > 0 ? (
+                            <ul className="space-y-1 pt-1">
+                              {ranked.auditTrail.map((entry, entryIdx) => (
+                                <li
+                                  key={`${entry.orderId || 'agg'}-${entryIdx}`}
+                                  className="flex items-start justify-between gap-2 bg-[var(--fm-surface)] border border-[var(--fm-border)] rounded-lg px-2.5 py-1.5"
+                                >
+                                  <div className="min-w-0">
+                                    <p className="font-medium text-[var(--fm-heading)]">
+                                      {entry.event}{' '}
+                                      {entry.dateLabel && (
+                                        <span className="font-mono font-normal text-[var(--fm-muted)]">
+                                          ({entry.dateLabel})
+                                        </span>
+                                      )}
+                                    </p>
+                                    <p className="text-[var(--fm-muted)] break-words">
+                                      {entry.detail}
+                                    </p>
+                                  </div>
+                                  <span
+                                    className={`font-mono font-semibold tabular-nums shrink-0 ${
+                                      entry.impact > 0
+                                        ? 'text-[var(--fm-success-fg)]'
+                                        : entry.severity === 'serious'
+                                        ? 'text-[var(--fm-danger-fg)]'
+                                        : 'text-[var(--fm-warn-fg)]'
+                                    }`}
+                                  >
+                                    {entry.impact > 0 ? `+${entry.impact}` : entry.impact}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="text-[var(--fm-muted)]">
+                              No confirmed feedback events recorded yet.
+                            </p>
+                          )}
+                          {ranked.pendingFeedbackCount > 0 && (
+                            <p className="text-[0.6875rem] text-[var(--fm-warn-fg)] pt-1">
+                              {ranked.pendingFeedbackCount} feedback report
+                              {ranked.pendingFeedbackCount === 1 ? ' is' : 's are'} pending review and excluded from this score.
+                            </p>
+                          )}
+                        </div>
+                      </details>
                     </div>
 
                     <p className="text-xs text-[var(--fm-text-soft)]">
@@ -453,61 +751,516 @@ export const SuppliersOrdersPage: React.FC<SuppliersOrdersPageProps> = ({
             )}
           </div>
 
-          <section className="fm-card rounded-2xl p-5 space-y-3">
-            <h3 className="text-base font-semibold text-[var(--fm-heading)]">
-              Recent Orders & Delivery Confirmations
-            </h3>
-            <div className="divide-y divide-[var(--fm-border-soft)] text-sm">
-              {supplierOrders.map((ord) => (
-                <div
-                  key={ord.id}
-                  className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <p className="font-semibold text-[var(--fm-heading)]">{ord.supplierName}</p>
-                    <p className="text-xs text-[var(--fm-muted)] font-mono tabular-nums mt-0.5 break-words">
-                      {ord.itemsSummary} · ₹{ord.totalAmount.toLocaleString('en-IN')} · Status:{' '}
-                      <strong
-                        className={
-                          ord.status === 'delivered'
-                            ? 'text-[var(--fm-success-fg)]'
-                            : ord.status === 'disputed'
-                            ? 'text-[var(--fm-danger-fg)]'
-                            : 'text-[var(--fm-info-fg)]'
-                        }
-                      >
-                        {ord.status}
-                      </strong>
-                    </p>
-                  </div>
-                  {ord.status === 'ordered' && (
-                    <div className="flex flex-wrap gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await onConfirmDelivery(ord, true);
-                          setNotice('Delivery confirmed as on-time & accurate. Trust Passport updated.');
-                        }}
-                        className="min-h-[38px] px-3 py-1.5 fm-btn-primary text-xs font-semibold rounded-lg cursor-pointer"
-                      >
-                        Confirm On-Time & Accurate
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await onConfirmDelivery(ord, false, 'Shortage or delay reported');
-                          setNotice('Delivery issue recorded on order.');
-                        }}
-                        className="min-h-[38px] px-3 py-1.5 border border-[var(--fm-danger-border)] bg-[var(--fm-danger-bg)] text-[var(--fm-danger-fg)] text-xs font-semibold rounded-lg cursor-pointer"
-                      >
-                        Report Issue
-                      </button>
-                    </div>
-                  )}
+          <section className="fm-card rounded-2xl p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold text-[var(--fm-heading)]">
+                  Recent Orders & Delivery Feedback
+                </h3>
+                <p className="text-xs text-[var(--fm-muted)] mt-0.5">
+                  Order delivery status is tracked separately from delivery feedback. Only confirmed feedback affects FairReach reliability scores.
+                </p>
+              </div>
+              {orderError && (
+                <p className="text-xs font-medium text-[var(--fm-danger-fg)] bg-[var(--fm-danger-bg)] border border-[var(--fm-danger-border)] rounded-lg px-3 py-2">
+                  {orderError}
+                </p>
+              )}
+              {supplierOrders.length > 0 && (
+                <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filter recent orders">
+                  {(
+                    [
+                      { id: 'all', label: `All (${supplierOrders.length})` },
+                      { id: 'pending', label: 'Not Yet Received' },
+                      { id: 'received', label: 'Received' },
+                      { id: 'issues', label: 'Issues / Late' },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={orderFilter === f.id}
+                      onClick={() => setOrderFilter(f.id)}
+                      className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                        orderFilter === f.id
+                          ? 'bg-[var(--fm-primary-bg)] text-[var(--fm-primary-fg)] border-transparent'
+                          : 'bg-[var(--fm-surface-2)] text-[var(--fm-text-soft)] border-[var(--fm-border)] hover:border-[var(--fm-accent)]'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
                 </div>
-              ))}
+              )}
+            </div>
+
+            <div className="divide-y divide-[var(--fm-border-soft)] text-sm">
+              {visibleOrders.map(({ ord, info }) => {
+                const isEditing = editingOrderId === ord.id;
+                const badgeClass =
+                  info.meta.tone === 'success'
+                    ? 'bg-[var(--fm-success-bg)] border-[var(--fm-success-border)] text-[var(--fm-success-fg)]'
+                    : info.meta.tone === 'warn'
+                    ? 'bg-[var(--fm-warn-bg)] border-[var(--fm-warn-border)] text-[var(--fm-warn-fg)]'
+                    : info.meta.tone === 'danger'
+                    ? 'bg-[var(--fm-danger-bg)] border-[var(--fm-danger-border)] text-[var(--fm-danger-fg)]'
+                    : 'bg-[var(--fm-info-bg)] border-[var(--fm-info-border)] text-[var(--fm-info-fg)]';
+
+                return (
+                  <div key={ord.id} className="py-3.5 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-semibold text-[var(--fm-heading)]">{ord.supplierName}</p>
+                          <span
+                            className={`inline-flex items-center text-[0.6875rem] font-semibold px-2 py-0.5 rounded-md border ${badgeClass}`}
+                          >
+                            {info.meta.label}
+                          </span>
+                          {ord.dateLabel && (
+                            <span className="text-[0.6875rem] font-mono text-[var(--fm-muted)] tabular-nums">
+                              {ord.dateLabel}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-[var(--fm-muted)] font-mono tabular-nums break-words">
+                          {ord.itemsSummary} · ₹{ord.totalAmount.toLocaleString('en-IN')}
+                        </p>
+                        {info.note && (
+                          <p className="text-xs text-[var(--fm-text-soft)] bg-[var(--fm-surface-2)] border border-[var(--fm-border)] rounded-lg px-2.5 py-1.5 inline-block max-w-full break-words">
+                            <strong className="text-[var(--fm-heading)] font-medium">Note:</strong>{' '}
+                            {info.note}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap gap-2 shrink-0">
+                        {ord.status === 'ordered' && !isEditing && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setOrderError(null);
+                              try {
+                                const encoded = encodeOrderDeliveryUpdate('received_on_time');
+                                await onConfirmDelivery(ord, true, encoded.disputeReason, encoded.status);
+                                setNotice(
+                                  `Order status marked Delivered for ${ord.supplierName}. Submit delivery feedback separately for FairReach reliability review.`
+                                );
+                              } catch (err) {
+                                setOrderError(
+                                  err instanceof Error ? err.message : 'Unable to mark order delivered.'
+                                );
+                              }
+                            }}
+                            className="min-h-[36px] px-3 py-1.5 fm-btn-primary text-xs font-semibold rounded-lg cursor-pointer"
+                          >
+                            Mark Delivered
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isEditing) {
+                              setEditingOrderId(null);
+                            } else {
+                              openOrderEditor(ord);
+                            }
+                          }}
+                          className="min-h-[36px] px-3 py-1.5 fm-btn-secondary text-xs font-semibold rounded-lg cursor-pointer"
+                        >
+                          {isEditing ? 'Close' : 'Update Delivery'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {isEditing && (
+                      <div className="bg-[var(--fm-surface-2)] border border-[var(--fm-border-strong)] rounded-xl p-3.5 space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <label className="block text-xs">
+                            <span className="font-semibold text-[var(--fm-heading)]">
+                              Order Delivery Status
+                            </span>
+                            <select
+                              value={editDeliveryStatus}
+                              onChange={(e) =>
+                                setEditDeliveryStatus(e.target.value as DeliveryUpdateStatus)
+                              }
+                              className="mt-1 w-full min-h-[40px] px-3 bg-[var(--fm-surface)] border border-[var(--fm-border-strong)] rounded-lg text-xs font-medium text-[var(--fm-text)]"
+                            >
+                              {DELIVERY_STATUS_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+
+                          <div className="text-xs">
+                            <span className="font-semibold text-[var(--fm-heading)] block">
+                              Quick order notes
+                            </span>
+                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                              {DELIVERY_ISSUE_SUGGESTIONS.map((tag) => (
+                                <button
+                                  key={tag}
+                                  type="button"
+                                  onClick={() =>
+                                    setEditDeliveryNote((prev) =>
+                                      prev.toLowerCase().includes(tag.toLowerCase())
+                                        ? prev
+                                        : prev.trim()
+                                        ? `${prev.trim()}, ${tag}`
+                                        : tag
+                                    )
+                                  }
+                                  className="px-2 py-1 rounded-md border border-[var(--fm-border-strong)] bg-[var(--fm-surface)] hover:border-[var(--fm-accent)] text-[0.6875rem] font-medium text-[var(--fm-text-soft)] cursor-pointer"
+                                >
+                                  + {tag}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+
+                        <label className="block text-xs">
+                          <span className="font-semibold text-[var(--fm-heading)]">
+                            Order Status Note <span className="font-normal text-[var(--fm-muted)]">(optional)</span>
+                          </span>
+                          <textarea
+                            rows={2}
+                            maxLength={250}
+                            value={editDeliveryNote}
+                            onChange={(e) => setEditDeliveryNote(e.target.value)}
+                            placeholder="Record order arrival status or logistics note..."
+                            className="mt-1 w-full p-2.5 bg-[var(--fm-surface)] border border-[var(--fm-border-strong)] rounded-lg text-xs text-[var(--fm-text)] placeholder:text-[var(--fm-muted)]"
+                          />
+                        </label>
+
+                        <p className="text-[0.6875rem] text-[var(--fm-muted)]">
+                          Updating order delivery status does not change supplier reliability directly. Use Delivery Feedback below for structured review.
+                        </p>
+
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingOrderId(null)}
+                            className="min-h-[36px] px-3.5 py-1.5 fm-btn-secondary text-xs font-medium rounded-lg cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingOrderId === ord.id}
+                            onClick={() => void handleSaveDeliveryUpdate(ord)}
+                            className="min-h-[36px] px-4 py-1.5 fm-btn-primary text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+                          >
+                            {savingOrderId === ord.id && (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            )}
+                            <span>Save Order Status</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Separated Delivery Feedback & Review Status */}
+                    {(() => {
+                      const fb = feedbackByOrderId.get(ord.id);
+                      const isOpeningFb = feedbackOrderId === ord.id;
+                      const canShowReviewerControls =
+                        Boolean(onReviewFeedback) &&
+                        fb?.reviewStatus === 'pending' &&
+                        (isPreviewMode || isAdminReviewer);
+
+                      if (fb) {
+                        const reviewTone =
+                          fb.reviewStatus === 'confirmed'
+                            ? 'bg-[var(--fm-success-bg)] border-[var(--fm-success-border)] text-[var(--fm-success-fg)]'
+                            : fb.reviewStatus === 'rejected'
+                            ? 'bg-[var(--fm-danger-bg)] border-[var(--fm-danger-border)] text-[var(--fm-danger-fg)]'
+                            : fb.reviewStatus === 'resolved'
+                            ? 'bg-[var(--fm-info-bg)] border-[var(--fm-info-border)] text-[var(--fm-info-fg)]'
+                            : 'bg-[var(--fm-warn-bg)] border-[var(--fm-warn-border)] text-[var(--fm-warn-fg)]';
+
+                        const impactText =
+                          fb.reviewStatus === 'confirmed'
+                            ? 'Counted in FairReach reliability score.'
+                            : fb.reviewStatus === 'pending'
+                            ? 'Pending review — excluded from FairReach score until confirmed.'
+                            : fb.reviewStatus === 'rejected'
+                            ? 'Rejected during review — excluded from FairReach score.'
+                            : 'Resolved — closed historically without active penalty.';
+
+                        return (
+                          <div className="bg-[var(--fm-surface-2)] border border-[var(--fm-border)] rounded-xl p-3 space-y-2 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-semibold text-[var(--fm-heading)]">
+                                  Delivery Feedback: {formatFeedbackOutcomeLabel(fb.outcome)}
+                                </span>
+                                <span
+                                  className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[0.6875rem] font-semibold ${reviewTone}`}
+                                >
+                                  {formatReviewStatusLabel(fb.reviewStatus)}
+                                </span>
+                                {fb.isDemo && (
+                                  <span className="text-[0.6875rem] text-[var(--fm-muted)]">
+                                    Demo Only
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-[0.6875rem] font-mono text-[var(--fm-muted)]">
+                                {fb.submittedAt}
+                              </span>
+                            </div>
+
+                            {fb.issueCategories.length > 0 && (
+                              <p className="text-[var(--fm-text-soft)]">
+                                <strong className="text-[var(--fm-heading)]">Issues:</strong>{' '}
+                                {fb.issueCategories.map(formatIssueCategoryLabel).join(', ')}
+                              </p>
+                            )}
+                            {fb.note && (
+                              <p className="text-[var(--fm-text-soft)] break-words">
+                                <strong className="text-[var(--fm-heading)]">Details:</strong>{' '}
+                                {fb.note}
+                              </p>
+                            )}
+                            {fb.reviewReason && (
+                              <p className="text-[var(--fm-text-soft)] break-words">
+                                <strong className="text-[var(--fm-heading)]">Review note:</strong>{' '}
+                                {fb.reviewReason}
+                              </p>
+                            )}
+                            <p className="text-[0.6875rem] font-medium text-[var(--fm-muted)]">
+                              {impactText}
+                            </p>
+
+                            {canShowReviewerControls && (
+                              <div className="pt-2 border-t border-[var(--fm-border-soft)] space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-[0.6875rem] font-semibold text-[var(--fm-heading)]">
+                                    {isPreviewMode
+                                      ? 'Demo Review Controls (Demonstration Only — Not real verification)'
+                                      : 'Reviewer Action'}
+                                  </span>
+                                  {reviewingFeedbackId !== fb.id && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setReviewingFeedbackId(fb.id);
+                                        setReviewReasonDraft('');
+                                        setReviewError(null);
+                                      }}
+                                      className="px-2.5 py-1 fm-btn-secondary text-[0.6875rem] font-semibold rounded-md cursor-pointer"
+                                    >
+                                      Review Feedback
+                                    </button>
+                                  )}
+                                </div>
+
+                                {reviewingFeedbackId === fb.id && (
+                                  <div className="space-y-2">
+                                    <input
+                                      type="text"
+                                      maxLength={DELIVERY_FEEDBACK_REVIEW_REASON_MAX_LENGTH}
+                                      value={reviewReasonDraft}
+                                      onChange={(e) => setReviewReasonDraft(e.target.value)}
+                                      placeholder="Brief review reason (required for Reject / Resolve)..."
+                                      className="w-full min-h-[36px] px-2.5 bg-[var(--fm-surface)] border border-[var(--fm-border-strong)] rounded-lg text-xs"
+                                    />
+                                    {reviewError && (
+                                      <p className="text-[0.6875rem] text-[var(--fm-danger-fg)] font-medium">
+                                        {reviewError}
+                                      </p>
+                                    )}
+                                    <div className="flex flex-wrap gap-2">
+                                      <button
+                                        type="button"
+                                        disabled={savingReviewId === fb.id}
+                                        onClick={() => void handleReviewDecision(fb, 'confirmed')}
+                                        className="px-3 py-1.5 fm-btn-primary text-[0.6875rem] font-semibold rounded-md disabled:opacity-60 cursor-pointer"
+                                      >
+                                        Confirm Feedback
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={savingReviewId === fb.id}
+                                        onClick={() => void handleReviewDecision(fb, 'rejected')}
+                                        className="px-3 py-1.5 bg-[var(--fm-danger-bg)] border border-[var(--fm-danger-border)] text-[var(--fm-danger-fg)] text-[0.6875rem] font-semibold rounded-md disabled:opacity-60 cursor-pointer"
+                                      >
+                                        Reject
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={savingReviewId === fb.id}
+                                        onClick={() => void handleReviewDecision(fb, 'resolved')}
+                                        className="px-3 py-1.5 fm-btn-secondary text-[0.6875rem] font-semibold rounded-md disabled:opacity-60 cursor-pointer"
+                                      >
+                                        Mark Resolved
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setReviewingFeedbackId(null);
+                                          setReviewError(null);
+                                        }}
+                                        className="px-2.5 py-1.5 text-[0.6875rem] text-[var(--fm-muted)] hover:text-[var(--fm-text)] cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      }
+
+                      if (!onSubmitFeedback) return null;
+
+                      if (!isOpeningFb) {
+                        return (
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--fm-muted)]">
+                            <span>No delivery feedback submitted yet for this order.</span>
+                            <button
+                              type="button"
+                              onClick={() => openFeedbackForm(ord)}
+                              className="px-2.5 py-1 fm-btn-secondary text-[0.6875rem] font-semibold rounded-md cursor-pointer"
+                            >
+                              Submit Delivery Feedback
+                            </button>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div className="bg-[var(--fm-surface-2)] border border-[var(--fm-border-strong)] rounded-xl p-3.5 space-y-3 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-[var(--fm-heading)]">
+                              Submit Delivery Feedback (one per order)
+                            </span>
+                            <span className="text-[0.6875rem] text-[var(--fm-muted)]">
+                              Reviewed before affecting ranking
+                            </span>
+                          </div>
+
+                          <label className="block">
+                            <span className="font-semibold text-[var(--fm-heading)]">
+                              Delivery Outcome
+                            </span>
+                            <select
+                              value={fbOutcome}
+                              onChange={(e) => {
+                                const next = e.target.value as DeliveryFeedbackOutcome;
+                                setFbOutcome(next);
+                                if (next === 'on_time') setFbIssues([]);
+                                else if (next === 'late' && !fbIssues.includes('late_delivery')) {
+                                  setFbIssues((prev) => [...prev, 'late_delivery']);
+                                }
+                              }}
+                              className="mt-1 w-full sm:max-w-xs min-h-[38px] px-2.5 bg-[var(--fm-surface)] border border-[var(--fm-border-strong)] rounded-lg text-xs"
+                            >
+                              <option value="on_time">On Time & Accurate</option>
+                              <option value="late">Received Late</option>
+                              <option value="received_with_issues">Received with Issues</option>
+                              <option value="not_yet_received">Not Yet Received</option>
+                            </select>
+                          </label>
+
+                          {fbOutcome !== 'on_time' && (
+                            <div className="space-y-1.5">
+                              <span className="font-semibold text-[var(--fm-heading)] block">
+                                Issue Categories
+                              </span>
+                              <div className="flex flex-wrap gap-2">
+                                {DELIVERY_FEEDBACK_ISSUE_CATEGORIES.map((cat) => {
+                                  const selected = fbIssues.includes(cat);
+                                  return (
+                                    <label
+                                      key={cat}
+                                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[0.6875rem] font-medium cursor-pointer ${
+                                        selected
+                                          ? 'bg-[var(--fm-accent-soft)] border-[var(--fm-accent)] text-[var(--fm-heading)]'
+                                          : 'bg-[var(--fm-surface)] border-[var(--fm-border)] text-[var(--fm-text-soft)]'
+                                      }`}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={selected}
+                                        onChange={() => toggleFeedbackIssue(cat)}
+                                        className="accent-[var(--fm-accent)]"
+                                      />
+                                      <span>{formatIssueCategoryLabel(cat)}</span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+
+                          <label className="block">
+                            <span className="font-semibold text-[var(--fm-heading)]">
+                              Optional Note{' '}
+                              <span className="font-normal text-[var(--fm-muted)]">
+                                ({fbNote.length}/{DELIVERY_FEEDBACK_NOTE_MAX_LENGTH})
+                              </span>
+                            </span>
+                            <textarea
+                              rows={2}
+                              maxLength={DELIVERY_FEEDBACK_NOTE_MAX_LENGTH}
+                              value={fbNote}
+                              onChange={(e) => setFbNote(e.target.value)}
+                              placeholder="Optional context to help review this delivery..."
+                              className="mt-1 w-full p-2.5 bg-[var(--fm-surface)] border border-[var(--fm-border-strong)] rounded-lg text-xs"
+                            />
+                          </label>
+
+                          {fbError && (
+                            <p className="text-[0.6875rem] font-medium text-[var(--fm-danger-fg)]">
+                              {fbError}
+                            </p>
+                          )}
+
+                          <div className="flex flex-wrap items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFeedbackOrderId(null);
+                                setFbError(null);
+                              }}
+                              className="min-h-[34px] px-3 py-1.5 fm-btn-secondary text-xs font-medium rounded-lg cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              disabled={submittingFbOrderId === ord.id}
+                              onClick={() => void handleSubmitFeedback(ord)}
+                              className="min-h-[34px] px-3.5 py-1.5 fm-btn-primary text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+                            >
+                              {submittingFbOrderId === ord.id && (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              )}
+                              <span>Submit Feedback</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                );
+              })}
+
               {supplierOrders.length === 0 && (
                 <p className="py-4 text-xs text-[var(--fm-muted)]">No supplier orders placed yet.</p>
+              )}
+              {supplierOrders.length > 0 && visibleOrders.length === 0 && (
+                <p className="py-4 text-xs text-[var(--fm-muted)]">
+                  No orders match this delivery filter.
+                </p>
               )}
             </div>
           </section>

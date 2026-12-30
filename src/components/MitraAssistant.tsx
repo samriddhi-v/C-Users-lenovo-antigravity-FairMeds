@@ -12,9 +12,15 @@ import {
   detectMitraLanguage,
   extractTrailingLanguageTag,
   getLanguageMeta,
+  loadMitraResponsePreference,
+  resolveMitraFallbackLang,
+  saveMitraResponsePreference,
+  subscribeMitraResponsePreference,
+  type MitraResponseLanguageOption,
 } from '../lib/mitraLanguage';
 import type {
   AssistantDraftAction,
+  DeliveryFeedbackRecord,
   InvoiceRecord,
   Language,
   MedicineBatch,
@@ -25,6 +31,7 @@ import type {
 } from '../types/fairmeds';
 import { FloatingMitraShell } from './FloatingMitraShell';
 import { MitraCharacter, type MitraExpression } from './MitraCharacter';
+import { MitraLanguageSwitcher } from './MitraLanguageSwitcher';
 import { MitraMarkdown } from './MitraMarkdown';
 import { MitraSpeakButton } from './MitraSpeakButton';
 import { VoiceCaptureButton, type VoiceTranscriptMeta } from './VoiceCaptureButton';
@@ -41,6 +48,7 @@ interface MitraAssistantProps {
   rescueCases: RescueCase[];
   suppliers: SupplierProfile[];
   supplierOrders: SupplierOrder[];
+  deliveryFeedback?: DeliveryFeedbackRecord[];
   clinicRequirements?: Array<{
     medicineName: string;
     quantity: number;
@@ -56,6 +64,10 @@ interface ChatTurn {
   text: string;
   langCode?: string;
   langLabel?: string;
+  sourceLangCode?: string;
+  sourceLangLabel?: string;
+  note?: string;
+  isLocalNotice?: boolean;
   attachmentName?: string;
   draftAction?: AssistantDraftAction | null;
 }
@@ -132,6 +144,7 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
   rescueCases,
   suppliers,
   supplierOrders,
+  deliveryFeedback = [],
   clinicRequirements,
   workspaceName,
   onExecuteDraftAction,
@@ -155,6 +168,10 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
       text: lang === 'hi' ? WELCOME_HI : WELCOME_EN,
     },
   ]);
+  const [responseLangPref, setResponseLangPref] =
+    useState<MitraResponseLanguageOption | null>(() =>
+      loadMitraResponsePreference('pharmacy')
+    );
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const timerRef = useRef<number | null>(null);
@@ -173,6 +190,10 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [messages, loading, open]);
+
+  useEffect(() => {
+    return subscribeMitraResponsePreference('pharmacy', setResponseLangPref);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -195,8 +216,8 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
     : expressionOverride || (open ? 'attentive' : 'idle');
 
   const rankedSuppliers = useMemo(
-    () => rankSuppliersDeterministically(suppliers, supplierOrders),
-    [suppliers, supplierOrders]
+    () => rankSuppliersDeterministically(suppliers, supplierOrders, deliveryFeedback),
+    [suppliers, supplierOrders, deliveryFeedback]
   );
 
   const liveSnapshot = useMemo(() => {
@@ -257,6 +278,8 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
       rankedSuppliers: rankedSuppliers.map((r) => ({
         name: r.supplier.name,
         confirmedOrdersCount: r.confirmedOrdersCount,
+        confirmedFeedbackCount: r.confirmedFeedbackCount,
+        pendingFeedbackCount: r.pendingFeedbackCount,
         smoothedOnTimeRate: r.smoothedOnTimeRate,
         smoothedCorrectRate: r.smoothedCorrectRate,
         deterministicScore: r.deterministicScore,
@@ -285,8 +308,13 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
     reader.readAsDataURL(f);
   };
 
-  const buildHonestPharmacyFallback = (queryText: string) => {
+  const buildHonestPharmacyFallback = (
+    queryText: string,
+    preferredCode?: string,
+    voiceCode?: string
+  ) => {
     const detected = detectMitraLanguage(queryText, lang);
+    const resolved = resolveMitraFallbackLang(preferredCode, voiceCode, detected.code, lang);
     const lowCount = medicines.filter((m) => m.totalQty > 0 && m.totalQty <= m.reorderThreshold).length;
     const outCount = medicines.filter((m) => m.totalQty <= 0).length;
     const expCount = batches.filter(
@@ -296,57 +324,68 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
       ['pending', 'ordered', 'partially_received', 'disputed'].includes(o.status)
     ).length;
 
-    if (detected.code === 'hi') {
+    if (resolved.code === 'hi') {
       return {
         code: 'hi',
         label: 'Hindi',
+        unsupportedNativeFallback: false,
         text: `लाइव AI सेवा अभी उपलब्ध नहीं है, पर आपके वास्तविक रिकॉर्ड का सारांश यह है:\n• कुल दवाइयाँ: ${medicines.length}\n• कम स्टॉक: ${lowCount}, समाप्त: ${outCount}\n• 90 दिनों में एक्सपायर होने वाले बैच: ${expCount}\n• खुले ऑर्डर: ${openOrders}`,
       };
     }
-    if (detected.code === 'hinglish') {
+    if (resolved.code === 'hinglish') {
       return {
         code: 'hinglish',
         label: 'Hinglish',
+        unsupportedNativeFallback: false,
         text: `Live AI abhi unavailable hai, par aapke real store records ka summary yeh hai:\n• Total medicines: ${medicines.length}\n• Low stock: ${lowCount}, Out of stock: ${outCount}\n• 90 din mein expire hone wale batches: ${expCount}\n• Pending/open orders: ${openOrders}`,
       };
     }
     return {
-      code: 'en',
-      label: 'English',
+      code: resolved.code,
+      label: resolved.label,
+      unsupportedNativeFallback: resolved.unsupportedNativeFallback,
       text: `Live AI is unavailable right now, so here is a direct summary from your current records:\n• Total medicines: ${medicines.length}\n• Low stock: ${lowCount}, Out of stock: ${outCount}\n• Batches expiring within 90 days: ${expCount}\n• Open supplier orders: ${openOrders}`,
     };
   };
 
-  const askMitra = async (textOverride?: string, voiceMeta?: VoiceTranscriptMeta) => {
+  const askMitra = async (
+    textOverride?: string,
+    voiceMeta?: VoiceTranscriptMeta,
+    prefOverride?: MitraResponseLanguageOption | null,
+    appendUserMessage = true
+  ) => {
     const q = (textOverride ?? input).trim();
     if ((!q && !attachBase64) || loading) return;
 
-    const currentAttachName = attachName;
-    const currentAttachBase64 = attachBase64;
-    const currentAttachMime = attachMime;
+    const currentAttachName = appendUserMessage ? attachName : '';
+    const currentAttachBase64 = appendUserMessage ? attachBase64 : undefined;
+    const currentAttachMime = appendUserMessage ? attachMime : undefined;
     const detected = detectMitraLanguage(q, lang);
     const userLangCode = voiceMeta?.detectedLanguage || detected.code;
     const userLangLabel = voiceMeta?.languageLabel || detected.label;
+    const effectivePref = prefOverride !== undefined ? prefOverride : responseLangPref;
 
     const historySnapshot = messages.slice(-10).map((m) => ({
       role: m.role,
       text: m.text,
     }));
 
-    setMessages((prev) => [
-      ...prev,
-      {
-        role: 'user',
-        text: q || `Uploaded file: ${currentAttachName}`,
-        langCode: userLangCode,
-        langLabel: userLangLabel,
-        attachmentName: currentAttachName || undefined,
-      },
-    ]);
-    if (!textOverride) setInput('');
-    setAttachName('');
-    setAttachBase64(undefined);
-    setAttachMime(undefined);
+    if (appendUserMessage) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'user',
+          text: q || `Uploaded file: ${currentAttachName}`,
+          langCode: userLangCode,
+          langLabel: userLangLabel,
+          attachmentName: currentAttachName || undefined,
+        },
+      ]);
+      if (!textOverride) setInput('');
+      setAttachName('');
+      setAttachBase64(undefined);
+      setAttachMime(undefined);
+    }
     setLoading(true);
     setAnalyzingAttachment(Boolean(currentAttachBase64));
 
@@ -361,6 +400,8 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
         history: historySnapshot,
         language: lang,
         detectedLanguage: userLangCode,
+        preferredLanguage: effectivePref?.code,
+        preferredLanguageLabel: effectivePref?.label,
         currentSection,
         selectedContext,
         userRole,
@@ -369,9 +410,36 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
         snapshot: liveSnapshot,
       });
 
-      const clean = extractTrailingLanguageTag(data.reply || '');
-      const replyCode = data.detectedLanguage || clean.code || userLangCode;
-      const replyLabel = data.languageLabel || clean.label || getLanguageMeta(replyCode).label;
+      if (!data.reply || !data.reply.trim()) {
+        const fb = buildHonestPharmacyFallback(q, effectivePref?.code, voiceMeta?.detectedLanguage);
+        setMessages((prev) => [
+          ...prev,
+          {
+            role: 'mitra',
+            text: fb.text,
+            langCode: effectivePref?.code || fb.code,
+            langLabel: effectivePref?.label || fb.label,
+            sourceLangCode: userLangCode,
+            sourceLangLabel: userLangLabel,
+            note: fb.unsupportedNativeFallback
+              ? `Live AI unavailable in ${fb.label} right now — showing verified counts in English.`
+              : lang === 'hi'
+              ? 'लाइव AI उपलब्ध नहीं — केवल वास्तविक स्थानीय आंकड़े दिखाए गए हैं।'
+              : 'Live AI unavailable — showing verified counts from your store records.',
+          },
+        ]);
+        flashExpression('responding', 2800);
+        return;
+      }
+
+      const clean = extractTrailingLanguageTag(data.reply);
+      const replyCode =
+        effectivePref?.code || data.detectedLanguage || clean.code || userLangCode;
+      const replyLabel =
+        effectivePref?.label ||
+        data.languageLabel ||
+        clean.label ||
+        getLanguageMeta(replyCode).label;
 
       setMessages((prev) => [
         ...prev,
@@ -386,25 +454,48 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
               : 'I checked your workspace details. How can I help next?'),
           langCode: replyCode,
           langLabel: replyLabel,
+          sourceLangCode: userLangCode,
+          sourceLangLabel: userLangLabel,
           draftAction: data.draftAction || null,
         },
       ]);
       flashExpression('responding', 2800);
     } catch {
-      const fb = buildHonestPharmacyFallback(q);
+      const fb = buildHonestPharmacyFallback(q, effectivePref?.code, voiceMeta?.detectedLanguage);
       setMessages((prev) => [
         ...prev,
         {
           role: 'mitra',
           text: fb.text,
-          langCode: fb.code,
-          langLabel: fb.label,
+          langCode: effectivePref?.code || fb.code,
+          langLabel: effectivePref?.label || fb.label,
+          sourceLangCode: userLangCode,
+          sourceLangLabel: userLangLabel,
+          note: fb.unsupportedNativeFallback
+            ? `Offline fallback — live AI unavailable in ${fb.label}, showing verified counts in English.`
+            : lang === 'hi'
+            ? 'ऑफ़लाइन फ़ॉलबैक — आपके वास्तविक रिकॉर्ड से सारांश।'
+            : 'Offline fallback using verified store records.',
         },
       ]);
+      flashExpression('responding', 2800);
     } finally {
       setLoading(false);
       setAnalyzingAttachment(false);
     }
+  };
+
+  const handleSelectResponseLanguage = (
+    opt: MitraResponseLanguageOption,
+    replyTurn: ChatTurn
+  ) => {
+    setResponseLangPref(opt);
+    saveMitraResponsePreference('pharmacy', opt);
+    if ((replyTurn.langCode || '').toLowerCase() === opt.code.toLowerCase() || loading) {
+      return;
+    }
+    const prompt = `Please reply naturally in ${opt.label} with the same friendly helpful tone:\n${replyTurn.text}`;
+    void askMitra(prompt, undefined, opt, false);
   };
 
   const suggestions = (SECTION_SUGGESTIONS[currentSection] || SECTION_SUGGESTIONS.home)[lang];
@@ -437,8 +528,8 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
           selectedContext.batchNumber ? ` (${selectedContext.batchNumber})` : ''
         }`
       : lang === 'hi'
-      ? 'हिंदी · English · Hinglish'
-      : 'Hindi · English · Hinglish';
+      ? 'सभी भाषाओं में उपलब्ध'
+      : 'All languages supported';
 
   const attentionCount = useMemo(() => {
     const lowStock = medicines.filter((m) => m.totalQty > 0 && m.totalQty <= m.reorderThreshold).length;
@@ -515,6 +606,9 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
       {/* Conversation History */}
       <div
         ref={scrollRef}
+        role="log"
+        aria-live="polite"
+        aria-label={lang === 'hi' ? 'मित्र वार्तालाप' : 'Mitra conversation'}
         className="p-3.5 sm:p-4 space-y-3 overflow-y-auto flex-1 bg-[var(--fm-bg)]"
       >
         {messages.map((m, idx) => (
@@ -554,12 +648,22 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
                 ) : (
                   <p className="whitespace-pre-wrap">{m.text}</p>
                 )}
-                {m.role === 'mitra' && (
+                {m.note && (
+                  <p className="mt-1.5 pt-1.5 border-t border-[var(--fm-border)] text-[10px] text-[var(--fm-muted)]">
+                    {m.note}
+                  </p>
+                )}
+                {m.role === 'mitra' && !m.isLocalNotice && (
                   <div className="mt-2 pt-1.5 border-t border-[var(--fm-border)] flex flex-wrap items-center justify-between gap-2">
                     <MitraSpeakButton text={m.text} langCode={m.langCode} />
-                    {m.langLabel && (
-                      <span className="text-[10px] text-[var(--fm-muted)]">{m.langLabel}</span>
-                    )}
+                    <MitraLanguageSwitcher
+                      detectedCode={m.sourceLangCode || m.langCode}
+                      detectedLabel={m.sourceLangLabel || m.langLabel}
+                      activeCode={m.langCode}
+                      activeLabel={m.langLabel}
+                      disabled={loading}
+                      onSelect={(opt) => handleSelectResponseLanguage(opt, m)}
+                    />
                   </div>
                 )}
               </div>
@@ -635,8 +739,9 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
           <button
             key={opt}
             type="button"
+            disabled={loading}
             onClick={() => askMitra(opt)}
-            className="text-left text-[11px] font-medium px-2.5 py-1.5 bg-[var(--fm-surface)] hover:bg-[var(--fm-cyan-bg)] hover:border-[var(--fm-cyan-border)] border border-[var(--fm-border)] text-[var(--fm-text)] rounded-lg transition-colors cursor-pointer"
+            className="text-left text-[11px] font-medium px-2.5 py-1.5 bg-[var(--fm-surface)] hover:bg-[var(--fm-cyan-bg)] hover:border-[var(--fm-cyan-border)] border border-[var(--fm-border)] text-[var(--fm-text)] rounded-lg transition-colors cursor-pointer disabled:opacity-50"
           >
             {opt}
           </button>
@@ -688,19 +793,34 @@ export const MitraAssistant: React.FC<MitraAssistantProps> = ({
           label=""
           onTranscript={(t, meta) => void askMitra(t, meta)}
           onStateChange={setVoiceActive}
-          onError={(err) =>
-            setMessages((prev) => [...prev, { role: 'mitra', text: err, langCode: lang }])
-          }
+          onError={(err) => {
+            const code = responseLangPref?.code || lang;
+            setMessages((prev) => [
+              ...prev,
+              {
+                role: 'mitra',
+                text: err,
+                langCode: code,
+                langLabel: responseLangPref?.label || getLanguageMeta(code).label,
+                isLocalNotice: true,
+              },
+            ]);
+          }}
         />
 
         <input
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
+          aria-label={
+            lang === 'hi'
+              ? 'अपनी पसंदीदा भाषा में मित्र से संदेश लिखें'
+              : 'Type a message to Mitra in your preferred language'
+          }
           placeholder={
             lang === 'hi'
-              ? 'हिंदी, Hinglish या English में पूछें...'
-              : 'Ask in English, Hindi, or Hinglish...'
+              ? 'अपनी पसंदीदा भाषा में मित्र से कुछ भी पूछें...'
+              : 'Ask Mitra anything in your preferred language...'
           }
           className="flex-1 min-w-0 min-h-[42px] px-3 bg-[var(--fm-input-bg)] border border-[var(--fm-border-strong)] rounded-lg text-sm text-[var(--fm-text)] placeholder:text-[var(--fm-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--fm-focus-ring)]"
         />
